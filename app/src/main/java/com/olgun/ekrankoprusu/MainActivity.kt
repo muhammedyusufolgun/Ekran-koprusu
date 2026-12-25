@@ -86,7 +86,7 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_HORIZONTAL or Gravity.CENTER_VERTICAL
             setPadding(0, dp(14), 0, dp(14))
         }
-        scroll.addView(content, ScrollView.LayoutParams(-1, -2))
+        scroll.addView(content, android.widget.FrameLayout.LayoutParams(-1, -2))
         val icon = ImageView(this).apply {
             setImageResource(R.drawable.ic_bridge)
             contentDescription = "Telefon ve bilgisayar arasında ekran aktarımı"
