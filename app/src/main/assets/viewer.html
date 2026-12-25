@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ekran Köprüsü</title>
+<style>
+*{box-sizing:border-box}
+:root{font-family:Segoe UI,Arial,sans-serif;color:#1e293b;background:#f8fafc;color-scheme:light}
+body{margin:0;min-height:100vh;display:flex;flex-direction:column}
+header{padding:12px 24px;background:#fff;border-bottom:1px solid #dbe4ed;display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
+h1{font-size:20px;color:#075985;margin:0}
+#status{font-size:14px;color:#64748b}
+main{width:min(1190px,100%);margin:auto;padding:22px;display:grid;gap:14px;flex:1;align-content:start}
+.panel{border:1px solid #dbe4ed;border-radius:12px;background:#fff;padding:16px;display:flex;align-items:end;gap:12px;flex-wrap:wrap}
+label{display:grid;gap:5px;font-size:13px;font-weight:600}
+input,button{font:inherit;min-height:42px;border-radius:8px}
+input{width:150px;padding:9px 12px;border:1px solid #cbd5e1;font-variant-numeric:tabular-nums}
+button{padding:8px 17px;font-weight:600;border:1px solid #0284c7;background:#0284c7;color:white;cursor:pointer}
+button.secondary{background:#fff;color:#075985;border-color:#bae6fd}
+button.stop{background:#b91c1c;border-color:#b91c1c}
+button:disabled{opacity:.45;cursor:not-allowed}
+button:focus-visible,input:focus-visible{outline:3px solid #7dd3fc;outline-offset:2px}
+.note{font-size:12px;color:#64748b;line-height:1.45;flex-basis:100%;margin:0}
+#stage{min-height:280px;height:calc(100vh - 230px);max-height:1000px;background:#101827;border-radius:12px;overflow:hidden;display:grid;place-items:center;position:relative}
+video{width:100%;height:100%;min-width:0;min-height:0;object-fit:contain;background:#101827}
+#placeholder{position:absolute;color:#cbd5e1;text-align:center;padding:24px;pointer-events:none}
+#stage:fullscreen{width:100vw;height:100vh;border-radius:0;max-height:none}
+footer{text-align:center;color:#a3a3a3;font-size:12px;padding:8px 12px 14px}
+@media(max-width:600px){main{padding:12px}header{padding:12px}#stage{height:60vh}.panel{padding:12px}}
+</style>
+</head>
+<body>
+<header><h1>Ekran Köprüsü</h1><span id="status" role="status" aria-live="polite">Bağlantı bekleniyor</span></header>
+<main>
+  <form class="panel" id="connectForm">
+    <label for="pin">Telefondaki oturum PIN'i
+      <input id="pin" name="pin" inputmode="numeric" type="password" minlength="8" maxlength="8" pattern="[0-9]{8}" required autocomplete="off" placeholder="8 haneli PIN">
+    </label>
+    <button id="connect" type="submit">Bağlan</button>
+    <button id="disconnect" class="stop" type="button" disabled>Bağlantıyı Kes</button>
+    <button id="fullScreen" class="secondary" type="button" disabled>Tam Ekran</button>
+    <p class="note">Yalnızca telefonla aynı ve güvendiğiniz Wi-Fi ağında kullanın. Ses ve uzaktan kontrol aktarılmaz.</p>
+  </form>
+  <section id="stage" aria-label="Canlı telefon ekranı">
+    <video id="video" autoplay muted playsinline></video>
+    <div id="placeholder">Telefon ekranı burada görüntülenecek.</div>
+  </section>
+</main>
+<footer>Muhammed Yusuf OLGUN</footer>
+<script>
+'use strict';
+const el = id => document.getElementById(id);
+const video = el('video'), pinField = el('pin'), status = el('status');
+let peer = null, sessionId = '', generation = 0, pending = false, timer = null;
+let aborter = null;
+function message(value){ status.textContent = value; }
+function buttons(){
+  el('connect').disabled = !!peer || pending;
+  el('disconnect').disabled = !peer && !pending;
+  el('fullScreen').disabled = !video.srcObject;
+  pinField.disabled = pending || !!peer;
+  el('placeholder').hidden = !!video.srcObject;
+}
+function leave(id) {
+  if (!id) return;
+  fetch('/leave',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id}),keepalive:true,cache:'no-store'}).catch(()=>{});
+}
+function reset(value='Bağlantı kesildi', notify=true) {
+  generation++;
+  if(timer) clearTimeout(timer);
+  timer=null;
+  const id=sessionId; sessionId='';
+  const old=peer; peer=null; pending=false;
+  if(aborter) aborter.abort(); aborter=null;
+  if(old){ old.onconnectionstatechange=null; old.oniceconnectionstatechange=null; old.ontrack=null; old.close(); }
+  video.srcObject=null;
+  if(notify) leave(id);
+  buttons(); message(value);
+}
+function gather(pc) {
+  if (pc.iceGatheringState === 'complete') return Promise.resolve();
+  return new Promise(resolve => {
+    let timeout;
+    function done(){ clearTimeout(timeout); pc.removeEventListener('icegatheringstatechange', check); resolve(); }
+    function check(){ if(pc.iceGatheringState === 'complete' || pc.signalingState==='closed') done(); }
+    pc.addEventListener('icegatheringstatechange', check);
+    timeout = setTimeout(done, 8000);
+    check();
+  });
+}
+async function connect(evt) {
+  evt.preventDefault();
+  if (peer || pending) return;
+  if (!/^\d{8}$/.test(pinField.value)) { message("8 haneli PIN girin."); return; }
+  if (!window.RTCPeerConnection) { message('Bu tarayıcı WebRTC desteği sunmuyor. Güncel Chrome, Edge veya Firefox kullanın.'); return; }
+  const current=++generation;
+  const enteredPin=pinField.value;
+  pending=true; buttons(); message('Bağlantı hazırlanıyor…');
+  let pc;
+  try {
+    pc = new RTCPeerConnection({iceServers:[],iceTransportPolicy:'all'});
+    peer=pc;
+    aborter=new AbortController();
+    const signal=aborter.signal;
+    pc.addTransceiver('video',{direction:'recvonly'});
+    pc.ontrack = event => {
+      if (peer !== pc) return;
+      video.srcObject=event.streams[0] || new MediaStream([event.track]);
+      video.play().catch(()=>{message('Görüntüyü başlatmak için videoya tıklayın.');});
+      buttons();
+    };
+    function checkConnection(){
+      if(peer !== pc) return;
+      const state=pc.connectionState, ice=pc.iceConnectionState;
+      if(state==='connected' || ice==='connected' || ice==='completed'){
+        if(timer) clearTimeout(timer); timer=null;
+        pending=false; message('Canlı bağlantı'); buttons();
+      } else if(state==='failed' || state==='closed' || ice==='failed' || ice==='closed'){
+        reset('Bağlantı kurulamadı veya paylaşım durduruldu.');
+      } else if(state==='disconnected' || ice==='disconnected'){
+        message('Bağlantı yeniden kuruluyor…');
+        if(!timer) timer=setTimeout(()=>{if(peer===pc) reset('Bağlantı kayboldu. Yeniden bağlanın.');},10000);
+      }
+    }
+    pc.onconnectionstatechange=checkConnection;
+    pc.oniceconnectionstatechange=checkConnection;
+    await pc.setLocalDescription(await pc.createOffer());
+    await gather(pc);
+    if(generation!==current || peer!==pc) return;
+    const timeout=setTimeout(()=>aborter?.abort(),30000);
+    let response;
+    try {
+      response=await fetch('/offer',{method:'POST',headers:{'Content-Type':'application/json'},cache:'no-store',signal,
+        body:JSON.stringify({pin:enteredPin,type:'offer',sdp:pc.localDescription.sdp})});
+    } finally { clearTimeout(timeout); }
+    const result=await response.json();
+    if(generation!==current || peer!==pc){leave(result.id);return;}
+    if(!response.ok) throw new Error(result.error || 'Bağlantı reddedildi.');
+    sessionId=result.id;
+    await pc.setRemoteDescription({type:result.type,sdp:result.sdp});
+    if(generation!==current || peer!==pc) return;
+    pinField.value='';
+    pending=false;
+    if(pc.connectionState==='connected' || ['connected','completed'].includes(pc.iceConnectionState)) checkConnection();
+    else {
+      message('Yerel ağ görüntü bağlantısı kuruluyor…');
+      if(timer) clearTimeout(timer);
+      timer=setTimeout(()=>{if(peer===pc)reset('Bağlantı zaman aşımına uğradı. İki cihazın aynı Wi-Fi ağında olduğundan emin olun.');},20000);
+    }
+    buttons();
+  } catch(err) {
+    if(generation===current) reset(err.name==='AbortError'?'Bağlantı zaman aşımına uğradı.':(err.message || 'Bağlantı kurulamadı.'));
+    else if(pc) pc.close();
+  }
+}
+el('connectForm').addEventListener('submit',connect);
+el('disconnect').addEventListener('click',()=>reset());
+el('fullScreen').addEventListener('click',async()=>{
+  try{if(document.fullscreenElement) await document.exitFullscreen(); else await el('stage').requestFullscreen();}
+  catch(_){message('Tam ekran tarayıcı tarafından engellendi.');}
+});
+document.addEventListener('fullscreenchange',()=>{el('fullScreen').textContent=document.fullscreenElement?'Tam Ekrandan Çık':'Tam Ekran';});
+video.addEventListener('click',()=>video.play().catch(()=>{}));
+window.addEventListener('pagehide',()=>reset('Bağlantı kapatıldı.'));
+buttons();
+</script>
+</body>
+</html>

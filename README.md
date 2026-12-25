@@ -1,16 +1,26 @@
 # Ekran Köprüsü
 
-Android telefon ekranını aynı yerel Wi-Fi ağındaki bilgisayarın tarayıcısına yansıtan uygulama.
+Android telefon ekranını aynı yerel Wi-Fi ağındaki bilgisayarın tarayıcısına yansıtan uygulama. Bilgisayara program kurulmaz, harici sunucu veya internet gerekmez.
 
 ## Kullanım
-1. Telefon ile bilgisayarı aynı güvenilir Wi-Fi ağına bağlayın.
-2. Uygulamada görüntü kalitesini seçin, paylaşımı başlatın ve Android ekran yakalama iznini verin.
-3. Bilgisayarda gösterilen HTTP adresini açın ve telefondaki oturuma özel PIN'i yazın.
-4. Bitirdiğinizde telefondan paylaşımı durdurun.
+1. Telefon ile bilgisayarı aynı güvenilir Wi-Fi ağına bağlayın (misafir ağı veya istemci yalıtımı kullanmayın).
+2. Uygulamada 480p, 720p veya 1080p kaliteyi seçin, paylaşımı başlatın ve Android ekran yakalama iznini verin.
+3. Bilgisayarın güncel Chrome, Edge veya Firefox tarayıcısında gösterilen HTTP adresini açın, telefondaki 8 haneli oturum PIN'ini yazıp **Bağlan** düğmesine basın.
+4. Bitirdiğinizde telefondan paylaşımı durdurun. Bildirim üzerinden de durdurabilirsiniz.
 
-WebRTC görüntü aktarımı DTLS-SRTP ile şifrelenir. Sinyalleşme HTTP'dir; güvenilmeyen/ortak ağlarda kullanmayın. PIN, ağdaki aktif araya girme saldırılarına karşı TLS yerine geçmez. Mikrofon ve ses aktarılmaz, uzaktan kontrol yoktur. Ekran görüntüsü depolanmaz. Android korumalı içerikleri gizleyebilir.
+## Özellikler ve sınırlar
+- Android 8 ve üzeri için tasarlanmıştır; yeni Android sürümlerinde MediaProjection izni ve görünür ön plan hizmeti kullanılır.
+- 480p/720p/1080p kalite seçimi, ekran oranına ve cihazın çözünürlüğüne göre en fazla 1920 piksel uzun kenar.
+- En fazla üç görüntüleyici, bağlı cihaz sayısı, yön değişikliğine uyum ve tarayıcıda tam ekran.
+- WebRTC görüntü aktarımı DTLS-SRTP ile şifrelenir. Sinyalleşme HTTP'dir; güvenilmeyen/ortak ağlarda kullanmayın. PIN, ağdaki aktif araya girme saldırılarına karşı TLS yerine geçmez.
+- PIN yalnızca mevcut oturumda geçerlidir, hatalı denemeler sınırlıdır, yerel sunucu Wi-Fi IPv4 adresine bağlanır. STUN/TURN veya bulut hizmeti kullanılmaz.
+- Mikrofon ve ses aktarılmaz, uzaktan kontrol yoktur. Ekran görüntüsü depolanmaz. Android korumalı içerikleri gizleyebilir.
+- Android ekran paylaşımını veya Wi-Fi bağlantısını sonlandırırsa yeniden izin verilmesi gerekir.
 
 ## Derleme
-JDK 17, Android SDK 35 ve Gradle 8.9 ile `gradle :app:assembleDebug`. GitHub Actions derlemesindeki **Ekran-Koprusu** artefaktı APK'yı içerir.
+JDK 17, Android SDK 35 ve Gradle 8.9 ile `gradle :app:assembleDebug`. GitHub Actions derlemesindeki **Ekran-Koprusu** artefaktı `Ekran-Koprusu.apk` dosyasını içerir. Bu APK test amaçlı debug imzasıyla üretilir.
+
+## Cihaz testi
+Gerçek telefonda ve aynı Wi-Fi ağındaki bir bilgisayarda ekran paylaşımı iznini, yanlış/doğru PIN'i, dikey/yatay yönü, kalite seçeneklerini, arka planda paylaşımı, bağlantıyı kesmeyi ve Android sisteminin paylaşımı durdurmasını test edin.
 
 Muhammed Yusuf OLGUN
