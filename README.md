@@ -12,13 +12,13 @@ Android telefon ekranını aynı yerel Wi-Fi ağındaki bilgisayarın tarayıcı
 - Android 8 ve üzeri için tasarlanmıştır; yeni Android sürümlerinde MediaProjection izni ve görünür ön plan hizmeti kullanılır.
 - 480p/720p/1080p kalite seçimi, ekran oranına ve cihazın çözünürlüğüne göre en fazla 1920 piksel uzun kenar.
 - En fazla üç görüntüleyici, bağlı cihaz sayısı, yön değişikliğine uyum ve tarayıcıda tam ekran.
-- WebRTC görüntü aktarımı DTLS-SRTP ile şifrelenir. Sinyalleşme HTTP'dir; güvenilmeyen/ortak ağlarda kullanmayın. PIN, ağdaki aktif araya girme saldırılarına karşı TLS yerine geçmez.
-- PIN yalnızca mevcut oturumda geçerlidir, hatalı denemeler sınırlıdır, yerel sunucu Wi-Fi IPv4 adresine bağlanır. STUN/TURN veya bulut hizmeti kullanılmaz.
+- Varsayılan Uyumlu aktarım görüntüleri P-256 ECDH, HKDF-SHA256 ve AES-256-GCM kullanarak yerel HTTP üzerinden şifreli iletir. WebRTC (akıcı) seçeneği DTLS-SRTP kullanır. Sinyalleşme HTTP'dir; güvenilmeyen/ortak ağlarda kullanmayın. PIN, ağdaki aktif araya girme saldırılarına karşı TLS yerine geçmez.
+- PIN tarayıcıda görünür, yalnızca mevcut oturumda geçerlidir, hatalı denemeler sınırlıdır, yerel sunucu Wi-Fi IPv4 adresine bağlanır. STUN/TURN veya bulut hizmeti kullanılmaz.
 - Mikrofon ve ses aktarılmaz, uzaktan kontrol yoktur. Ekran görüntüsü depolanmaz. Android korumalı içerikleri gizleyebilir.
 - Android ekran paylaşımını veya Wi-Fi bağlantısını sonlandırırsa yeniden izin verilmesi gerekir.
 
 ## Derleme
-JDK 17, Android SDK 35 ve Gradle 8.9 ile `gradle :app:assembleDebug`. GitHub Actions derlemesindeki **Ekran-Koprusu** artefaktı `Ekran-Koprusu.apk` dosyasını içerir. Bu APK test amaçlı debug imzasıyla üretilir.
+Önce `cd browser && npm install && npm test && npm run build && cd ..` (Node.js 22). JDK 17, Android SDK 35 ve Gradle 8.9 ile `gradle :app:assembleDebug`. GitHub Actions derlemesindeki **Ekran-Koprusu** artefaktı `Ekran-Koprusu.apk` dosyasını içerir. Bu APK test amaçlı debug imzasıyla üretilir.
 
 ## Cihaz testi
 Gerçek telefonda ve aynı Wi-Fi ağındaki bir bilgisayarda ekran paylaşımı iznini, yanlış/doğru PIN'i, dikey/yatay yönü, kalite seçeneklerini, arka planda paylaşımı, bağlantıyı kesmeyi ve Android sisteminin paylaşımı durdurmasını test edin.

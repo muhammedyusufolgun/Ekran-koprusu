@@ -1,0 +1,15 @@
+{
+  "name": "ekran-koprusu-browser",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "esbuild crypto.mjs --bundle --format=iife --global-name=BridgeCrypto --platform=browser --target=es2020 --minify --legal-comments=inline --outfile=../app/src/main/assets/bridge-crypto.js",
+    "test": "node crypto.test.mjs"
+  },
+  "dependencies": {
+    "@noble/ciphers": "1.3.0",
+    "@noble/curves": "1.9.7",
+    "@noble/hashes": "1.8.0"
+  },
+  "devDependencies": {"esbuild": "0.25.12"}
+}

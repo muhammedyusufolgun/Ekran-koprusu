@@ -20,6 +20,8 @@ class LanServer(
     private val network: LocalNetwork,
     private val pin: String,
     private val html: ByteArray,
+    private val cryptoScript: ByteArray,
+    private val direct: DirectFrames,
     private val onOffer: (String) -> JSONObject,
     private val onLeave: (String) -> Unit
 ) : AutoCloseable {
@@ -110,11 +112,17 @@ class LanServer(
             reply(socket, 200, "text/html; charset=utf-8", html)
             return
         }
-        if (method != "POST" || path !in listOf("/offer", "/leave")) {
+        if (method == "GET" && path == "/bridge-crypto.js") {
+            reply(socket, 200, "application/javascript; charset=utf-8", cryptoScript)
+            return
+        }
+        if (method != "POST" || path !in listOf("/offer", "/leave", "/join", "/frame")) {
             error(socket, 404, "Sayfa bulunamadı.")
             return
         }
-        if (headers["origin"] != url ||
+        val origin = headers["origin"]
+        val localRequest = origin == url || ((origin == null || origin == "null") && headers["x-ekran-request"] == "1")
+        if (!localRequest ||
             headers["content-type"]?.substringBefore(';')?.trim()?.lowercase(java.util.Locale.ROOT) != "application/json" ||
             headers.containsKey("transfer-encoding")) {
             error(socket, 403, "İstek reddedildi.")
@@ -136,8 +144,20 @@ class LanServer(
         catch (_: Exception) { error(socket, 400, "Geçersiz JSON."); return }
         if (path == "/leave") {
             val id = body.optString("id")
-            if (id.length == 36) onLeave(id)
+            if (id.length == 36) { direct.leave(socket.inetAddress, id); onLeave(id) }
             replyJson(socket, 200, JSONObject().put("ok", true))
+            return
+        }
+        if (path == "/frame") {
+            try {
+                val frame = direct.frame(socket.inetAddress, body.optString("id"), body.optLong("after", 0L))
+                if (frame == null) reply(socket, 204, "application/octet-stream", byteArrayOf())
+                else reply(socket, 200, "application/octet-stream", frame.bytes, "X-Frame-Sequence: ${frame.sequence}\r\n")
+            } catch (e: BridgeException) {
+                error(socket, e.code, e.message ?: "Bağlantı sona erdi.")
+            } catch (_: Exception) {
+                error(socket, 503, "Görüntü alınamadı.")
+            }
             return
         }
         // Limit guessing globally so switching client IPs cannot bypass the limit.
@@ -156,6 +176,11 @@ class LanServer(
                 return
             }
         }
+        if (path == "/join") {
+            try { replyJson(socket, 200, direct.join(socket.inetAddress, body.optString("publicKey"))) }
+            catch (e: BridgeException) { error(socket, e.code, e.message ?: "Bağlantı kurulamadı.") }
+            return
+        }
         val sdp = body.optString("sdp")
         if (sdp.length !in 40..60_000 || !sdp.startsWith("v=0") || body.optString("type") != "offer") {
             error(socket, 400, "Geçersiz bağlantı isteği.")
@@ -163,13 +188,26 @@ class LanServer(
         }
         try {
             if (closed) return
-            replyJson(socket, 200, onOffer(sdp))
+            replyJson(socket, 200, onOffer(resolveMdns(sdp, socket.inetAddress.hostAddress.orEmpty())))
         } catch (e: BridgeException) {
             error(socket, e.code, e.message ?: "Bağlantı kurulamadı.")
         } catch (_: Exception) {
             error(socket, 503, "Bağlantı kurulamadı. Yeniden deneyin.")
         }
     }
+
+    // Browser ICE host candidates can be hidden behind mDNS. The HTTP peer is the
+    // same directly connected browser, so use its actual LAN IPv4 for those UDP candidates.
+    private fun resolveMdns(sdp: String, ip: String): String =
+        sdp.lineSequence().joinToString("\r\n") { raw ->
+            val fields = raw.trimEnd('\r').split(' ').toMutableList()
+            if (fields.size >= 8 && fields[0].startsWith("a=candidate:") &&
+                fields[2].equals("udp", true) && fields[4].endsWith(".local", true) &&
+                fields[6] == "typ" && fields[7] == "host") {
+                fields[4] = ip
+                fields.joinToString(" ")
+            } else raw.trimEnd('\r')
+        }
 
     private fun readLine(input: BufferedInputStream): String? {
         val out = ByteArrayOutputStream()
@@ -187,16 +225,16 @@ class LanServer(
     private fun replyJson(socket: Socket, code: Int, body: JSONObject) =
         reply(socket, code, "application/json; charset=utf-8", body.toString().toByteArray(StandardCharsets.UTF_8))
 
-    private fun reply(socket: Socket, code: Int, type: String, body: ByteArray) {
+    private fun reply(socket: Socket, code: Int, type: String, body: ByteArray, extra: String = "") {
         val reason = when (code) {
-            200 -> "OK"; 400 -> "Bad Request"; 401 -> "Unauthorized"; 403 -> "Forbidden"
+            200 -> "OK"; 204 -> "No Content"; 400 -> "Bad Request"; 401 -> "Unauthorized"; 403 -> "Forbidden"
             404 -> "Not Found"; 409 -> "Conflict"; 413 -> "Payload Too Large"; 429 -> "Too Many Requests"
             else -> "Service Unavailable"
         }
-        val head = "HTTP/1.1 $code $reason\r\nContent-Type: $type\r\nContent-Length: ${body.size}\r\n" +
+        val head = "HTTP/1.1 $code $reason\r\nContent-Type: $type\r\nContent-Length: ${body.size}\r\n$extra" +
             "Cache-Control: no-store\r\nConnection: close\r\nX-Content-Type-Options: nosniff\r\n" +
-            "Referrer-Policy: no-referrer\r\nX-Frame-Options: DENY\r\n" +
-            "Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; media-src blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'\r\n\r\n"
+            "Referrer-Policy: same-origin\r\nX-Frame-Options: DENY\r\n" +
+            "Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self'; media-src blob:; img-src blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'\r\n\r\n"
         val output = socket.getOutputStream()
         output.write(head.toByteArray(StandardCharsets.US_ASCII))
         output.write(body)

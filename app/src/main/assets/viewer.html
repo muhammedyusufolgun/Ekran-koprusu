@@ -14,7 +14,8 @@ h1{font-size:20px;color:#075985;margin:0}
 main{width:min(1190px,100%);margin:auto;padding:22px;display:grid;gap:14px;flex:1;align-content:start}
 .panel{border:1px solid #dbe4ed;border-radius:12px;background:#fff;padding:16px;display:flex;align-items:end;gap:12px;flex-wrap:wrap}
 label{display:grid;gap:5px;font-size:13px;font-weight:600}
-input,button{font:inherit;min-height:42px;border-radius:8px}
+input,button,select{font:inherit;min-height:42px;border-radius:8px}
+select{padding:7px 10px;border:1px solid #cbd5e1;background:white}
 input{width:150px;padding:9px 12px;border:1px solid #cbd5e1;font-variant-numeric:tabular-nums}
 button{padding:8px 17px;font-weight:600;border:1px solid #0284c7;background:#0284c7;color:white;cursor:pointer}
 button.secondary{background:#fff;color:#075985;border-color:#bae6fd}
@@ -23,7 +24,8 @@ button:disabled{opacity:.45;cursor:not-allowed}
 button:focus-visible,input:focus-visible{outline:3px solid #7dd3fc;outline-offset:2px}
 .note{font-size:12px;color:#64748b;line-height:1.45;flex-basis:100%;margin:0}
 #stage{min-height:280px;height:calc(100vh - 230px);max-height:1000px;background:#101827;border-radius:12px;overflow:hidden;display:grid;place-items:center;position:relative}
-video{width:100%;height:100%;min-width:0;min-height:0;object-fit:contain;background:#101827}
+video,#screenImage{width:100%;height:100%;min-width:0;min-height:0;object-fit:contain;background:#101827}
+[hidden]{display:none!important}
 #placeholder{position:absolute;color:#cbd5e1;text-align:center;padding:24px;pointer-events:none}
 #stage:fullscreen{width:100vw;height:100vh;border-radius:0;max-height:none}
 footer{text-align:center;color:#a3a3a3;font-size:12px;padding:8px 12px 14px}
@@ -35,7 +37,10 @@ footer{text-align:center;color:#a3a3a3;font-size:12px;padding:8px 12px 14px}
 <main>
   <form class="panel" id="connectForm">
     <label for="pin">Telefondaki oturum PIN'i
-      <input id="pin" name="pin" inputmode="numeric" type="password" minlength="8" maxlength="8" pattern="[0-9]{8}" required autocomplete="off" placeholder="8 haneli PIN">
+      <input id="pin" name="pin" inputmode="numeric" type="text" minlength="8" maxlength="8" pattern="[0-9]{8}" required autocomplete="off" placeholder="8 haneli PIN">
+    </label>
+    <label for="transport">Aktarım
+      <select id="transport"><option value="direct">Uyumlu (önerilen)</option><option value="rtc">WebRTC (akıcı)</option></select>
     </label>
     <button id="connect" type="submit">Bağlan</button>
     <button id="disconnect" class="stop" type="button" disabled>Bağlantıyı Kes</button>
@@ -43,38 +48,48 @@ footer{text-align:center;color:#a3a3a3;font-size:12px;padding:8px 12px 14px}
     <p class="note">Yalnızca telefonla aynı ve güvendiğiniz Wi-Fi ağında kullanın. Ses ve uzaktan kontrol aktarılmaz.</p>
   </form>
   <section id="stage" aria-label="Canlı telefon ekranı">
-    <video id="video" autoplay muted playsinline></video>
+    <video id="video" autoplay muted playsinline hidden></video>
+    <img id="screenImage" alt="Canlı telefon ekranı" hidden>
     <div id="placeholder">Telefon ekranı burada görüntülenecek.</div>
   </section>
 </main>
 <footer>Muhammed Yusuf OLGUN</footer>
+<script src="/bridge-crypto.js"></script>
 <script>
 'use strict';
 const el = id => document.getElementById(id);
-const video = el('video'), pinField = el('pin'), status = el('status');
+const video = el('video'), image = el('screenImage'), pinField = el('pin'), status = el('status');
 let peer = null, sessionId = '', generation = 0, pending = false, timer = null;
-let aborter = null;
+let aborter = null, directActive = false, established = false, currentUrl = '', directKey = null;
+const jsonHeaders={'Content-Type':'application/json','X-Ekran-Request':'1'};
 function message(value){ status.textContent = value; }
 function buttons(){
-  el('connect').disabled = !!peer || pending;
-  el('disconnect').disabled = !peer && !pending;
-  el('fullScreen').disabled = !video.srcObject;
-  pinField.disabled = pending || !!peer;
-  el('placeholder').hidden = !!video.srcObject;
+  const busy=!!peer || pending || directActive;
+  el('connect').disabled = busy;
+  el('connect').textContent = pending ? 'Bağlanıyor…' : 'Bağlan';
+  el('disconnect').disabled = !busy;
+  el('disconnect').textContent = established ? 'Bağlantıyı Kes' : (busy ? 'İptal' : 'Bağlantıyı Kes');
+  const showing=!!video.srcObject || !image.hidden;
+  el('fullScreen').disabled = !showing;
+  pinField.disabled = busy;
+  el('transport').disabled = busy;
+  el('placeholder').hidden = showing;
 }
 function leave(id) {
   if (!id) return;
-  fetch('/leave',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id}),keepalive:true,cache:'no-store'}).catch(()=>{});
+  fetch('/leave',{method:'POST',headers:jsonHeaders,body:JSON.stringify({id}),keepalive:true,cache:'no-store'}).catch(()=>{});
 }
 function reset(value='Bağlantı kesildi', notify=true) {
   generation++;
   if(timer) clearTimeout(timer);
   timer=null;
   const id=sessionId; sessionId='';
-  const old=peer; peer=null; pending=false;
+  const old=peer; peer=null; pending=false; directActive=false; established=false;
+  if(directKey){directKey.fill(0);directKey=null;}
   if(aborter) aborter.abort(); aborter=null;
   if(old){ old.onconnectionstatechange=null; old.oniceconnectionstatechange=null; old.ontrack=null; old.close(); }
-  video.srcObject=null;
+  video.srcObject=null; video.hidden=true; image.hidden=true; image.removeAttribute('src');
+  if(currentUrl) URL.revokeObjectURL(currentUrl); currentUrl='';
   if(notify) leave(id);
   buttons(); message(value);
 }
@@ -89,7 +104,7 @@ function gather(pc) {
     check();
   });
 }
-async function connect(evt) {
+async function connectRtc(evt) {
   evt.preventDefault();
   if (peer || pending) return;
   if (!/^\d{8}$/.test(pinField.value)) { message("8 haneli PIN girin."); return; }
@@ -107,6 +122,7 @@ async function connect(evt) {
     pc.ontrack = event => {
       if (peer !== pc) return;
       video.srcObject=event.streams[0] || new MediaStream([event.track]);
+      video.hidden=false;
       video.play().catch(()=>{message('Görüntüyü başlatmak için videoya tıklayın.');});
       buttons();
     };
@@ -115,7 +131,7 @@ async function connect(evt) {
       const state=pc.connectionState, ice=pc.iceConnectionState;
       if(state==='connected' || ice==='connected' || ice==='completed'){
         if(timer) clearTimeout(timer); timer=null;
-        pending=false; message('Canlı bağlantı'); buttons();
+        pending=false; established=true; message('Canlı bağlantı'); buttons();
       } else if(state==='failed' || state==='closed' || ice==='failed' || ice==='closed'){
         reset('Bağlantı kurulamadı veya paylaşım durduruldu.');
       } else if(state==='disconnected' || ice==='disconnected'){
@@ -131,7 +147,7 @@ async function connect(evt) {
     const timeout=setTimeout(()=>aborter?.abort(),30000);
     let response;
     try {
-      response=await fetch('/offer',{method:'POST',headers:{'Content-Type':'application/json'},cache:'no-store',signal,
+      response=await fetch('/offer',{method:'POST',headers:jsonHeaders,cache:'no-store',signal,
         body:JSON.stringify({pin:enteredPin,type:'offer',sdp:pc.localDescription.sdp})});
     } finally { clearTimeout(timeout); }
     const result=await response.json();
@@ -140,8 +156,7 @@ async function connect(evt) {
     sessionId=result.id;
     await pc.setRemoteDescription({type:result.type,sdp:result.sdp});
     if(generation!==current || peer!==pc) return;
-    pinField.value='';
-    pending=false;
+    // Keep PIN visible and wait for connection state before enabling the disconnect label.
     if(pc.connectionState==='connected' || ['connected','completed'].includes(pc.iceConnectionState)) checkConnection();
     else {
       message('Yerel ağ görüntü bağlantısı kuruluyor…');
@@ -154,7 +169,79 @@ async function connect(evt) {
     else if(pc) pc.close();
   }
 }
-el('connectForm').addEventListener('submit',connect);
+
+function b64(bytes){return btoa(String.fromCharCode(...bytes));}
+function unb64(str){return Uint8Array.from(atob(str), c=>c.charCodeAt(0));}
+const sleep = ms => new Promise(resolve=>setTimeout(resolve,ms));
+async function post(path, body, signal, ms=8000){
+  const controller=new AbortController();
+  const abort=()=>controller.abort();
+  if(signal.aborted)abort(); else signal.addEventListener('abort',abort,{once:true});
+  const deadline=setTimeout(abort,ms);
+  try {
+    const response=await fetch(path,{method:'POST',headers:jsonHeaders,body:JSON.stringify(body),cache:'no-store',signal:controller.signal,referrerPolicy:'same-origin'});
+    if(!response.ok){let msg='Bağlantı başarısız ('+response.status+').';try{msg=(await response.json()).error||msg;}catch(_){}throw Object.assign(new Error(msg),{status:response.status});}
+    const data=response.status===204?null:await (path==='/frame'?response.arrayBuffer():response.json());
+    return {response,data};
+  } finally {clearTimeout(deadline);signal.removeEventListener('abort',abort);}
+}
+async function connectDirect(evt){
+  evt.preventDefault();
+  if(peer || pending || directActive)return;
+  if(!/^\d{8}$/.test(pinField.value)){message('8 haneli PIN girin.');return;}
+  if(typeof BridgeCrypto==='undefined'){message('Şifreli aktarım bileşeni yüklenemedi. Sayfayı yenileyin.');return;}
+  const current=++generation, enteredPin=pinField.value;
+  pending=true; directActive=true; established=false;
+  aborter=new AbortController();
+  const signal=aborter.signal;
+  buttons(); message('Telefon ile güvenli oturum kuruluyor…');
+  let keys;
+  try{
+    keys=BridgeCrypto.generate();
+    const {data:result}=await post('/join',{pin:enteredPin,publicKey:b64(keys.publicKey)},signal);
+    if(current!==generation){leave(result.id);return;}
+    sessionId=result.id;
+    directKey=BridgeCrypto.derive(keys.secret,unb64(result.publicKey),unb64(result.salt));
+    keys.secret.fill(0); keys=null;
+    message('İlk ekran görüntüsü bekleniyor…');
+    let after=0, failures=0;
+    const started=Date.now();
+    while(current===generation && !signal.aborted){
+      try{
+        const {response,data}=await post('/frame',{id:sessionId,after},signal,7000);
+        if(current!==generation)return;
+        failures=0;
+        if(data){
+          const sequence=Number(response.headers.get('X-Frame-Sequence'));
+          if(!Number.isSafeInteger(sequence) || sequence<=after)throw new Error('Geçersiz görüntü sırası.');
+          const jpeg=BridgeCrypto.decrypt(directKey,new Uint8Array(data));
+          const next=URL.createObjectURL(new Blob([jpeg],{type:'image/jpeg'}));
+          const preview=new Image();
+          preview.src=next;
+          try{await preview.decode();}catch(err){URL.revokeObjectURL(next);throw err;}
+          if(current!==generation){URL.revokeObjectURL(next);return;}
+          image.src=next; image.hidden=false; video.hidden=true;
+          if(currentUrl)URL.revokeObjectURL(currentUrl);
+          currentUrl=next; after=sequence;
+          if(!established){established=true;pending=false;buttons();}
+          message('Canlı bağlantı');
+        }
+        if(!established && Date.now()-started>20000)throw Object.assign(new Error('Telefon henüz görüntü göndermedi. Ekranı açıp tekrar deneyin.'),{status:408});
+        await sleep(data?35:100);
+      }catch(err){
+        if(current!==generation || signal.aborted)return;
+        if(err.status || ++failures>=3)throw err;
+        message('Yerel bağlantı tekrar deneniyor…');
+        await sleep(400);
+      }
+    }
+  }catch(err){
+    if(current===generation)reset(err.name==='AbortError'?'Bağlantı zaman aşımına uğradı.':(err.message||'Bağlantı kurulamadı.'));
+  }finally{if(keys)keys.secret.fill(0);}
+}
+el('connectForm').addEventListener('submit',evt=>{
+  if(el('transport').value==='rtc') connectRtc(evt); else connectDirect(evt);
+});
 el('disconnect').addEventListener('click',()=>reset());
 el('fullScreen').addEventListener('click',async()=>{
   try{if(document.fullscreenElement) await document.exitFullscreen(); else await el('stage').requestFullscreen();}

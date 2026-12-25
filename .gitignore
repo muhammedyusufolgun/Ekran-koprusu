@@ -4,3 +4,6 @@ local.properties
 .idea/
 *.iml
 *.jks
+
+browser/node_modules/
+app/src/main/assets/bridge-crypto.js

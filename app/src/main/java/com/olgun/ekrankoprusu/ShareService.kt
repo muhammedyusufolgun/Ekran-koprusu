@@ -38,6 +38,7 @@ class ShareService : Service() {
     private val main = Handler(Looper.getMainLooper())
     private val worker = ScheduledThreadPoolExecutor(1).apply { removeOnCancelPolicy = true }
     @Volatile private var engine: RtcEngine? = null
+    @Volatile private var direct: DirectFrames? = null
     @Volatile private var server: LanServer? = null
     @Volatile private var stopping = false
     private var started = false
@@ -79,6 +80,8 @@ class ShareService : Service() {
                 val network = LocalNetwork.find(this) ?: throw BridgeException(503, "Wi-Fi bağlantısı bulunamadı.")
                 initialNetwork = network
                 val pin = String.format(Locale.US, "%08d", SecureRandom().nextInt(100_000_000))
+                val frames = DirectFrames()
+                direct = frames
                 val rtc = RtcEngine(this, permission, selectedQuality,
                     onProjectionStopped = { main.post { requestStop("Android ekran paylaşımını sonlandırdı.") } },
                     onCaptureResize = { width, height ->
@@ -88,13 +91,14 @@ class ShareService : Service() {
                                     .onFailure { main.post { requestStop("Görüntü boyutu güncellenemedi.") } }
                             }
                         }
-                    })
+                    }, direct = frames)
                 engine = rtc
                 val screen = screenSize()
                 rtc.start(screen.first, screen.second)
                 if (stopping) { rtc.disableVideo(); return@execute }
                 val html = assets.open("viewer.html").use { it.readBytes() }
-                val localServer = LanServer(network, pin, html, onOffer = { sdp ->
+                val cryptoScript = assets.open("bridge-crypto.js").use { it.readBytes() }
+                val localServer = LanServer(network, pin, html, cryptoScript, frames, onOffer = { sdp ->
                     if (stopping) throw BridgeException(503, "Paylaşım sonlandırıldı.")
                     val future = worker.submit(Callable {
                         if (stopping) throw BridgeException(503, "Paylaşım sonlandırıldı.")
@@ -141,7 +145,8 @@ class ShareService : Service() {
                 rtc.resize(screen.first, screen.second)
             }
             rtc.prune()
-            val count = rtc.viewerCount()
+            direct?.prune()
+            val count = rtc.viewerCount() + (direct?.viewerCount() ?: 0)
             main.post {
                 if (!stopping && state.running) {
                     state = state.copy(viewers = count, message = if (count > 0) "Ekran canlı olarak paylaşılıyor" else "Tarayıcı bağlantısı bekleniyor")
@@ -188,11 +193,13 @@ class ShareService : Service() {
         stopping = true
         state = ShareState(running = true, stopping = true, quality = selectedQuality, message = "Paylaşım durduruluyor…")
         engine?.disableVideo()
+        direct?.disable()
         server?.close()
         runCatching {
             worker.execute {
                 server?.close(); server = null
                 engine?.close(); engine = null
+                direct?.close(); direct = null
                 main.post {
                     state = ShareState(quality = selectedQuality, message = message)
                     stopForeground(STOP_FOREGROUND_REMOVE)

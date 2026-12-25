@@ -33,7 +33,8 @@ class RtcEngine(
     private val permission: Intent,
     private val quality: Int,
     private val onProjectionStopped: () -> Unit,
-    private val onCaptureResize: (Int, Int) -> Unit
+    private val onCaptureResize: (Int, Int) -> Unit,
+    private val direct: DirectFrames
 ) : AutoCloseable {
     private var egl: EglBase? = null
     private var factory: PeerConnectionFactory? = null
@@ -75,8 +76,8 @@ class RtcEngine(
         val size = dimensions(width, height)
         lastSize = size
         s.adaptOutputFormat(size.first, size.second, 24)
+        track = f.createVideoTrack("screen", s).apply { setEnabled(true); addSink(direct) }
         c.startCapture(size.first, size.second, 24)
-        track = f.createVideoTrack("screen", s).apply { setEnabled(true) }
     }
 
     fun resize(width: Int, height: Int) {
@@ -157,7 +158,7 @@ class RtcEngine(
         }
     }
 
-    @Synchronized fun disableVideo() { runCatching { track?.setEnabled(false) } }
+    @Synchronized fun disableVideo() { direct.disable(); runCatching { track?.setEnabled(false) } }
 
     @Synchronized override fun close() {
         disableVideo()
@@ -165,6 +166,7 @@ class RtcEngine(
         runCatching { capturer?.stopCapture() }
         runCatching { capturer?.dispose() }
         capturer = null
+        runCatching { track?.removeSink(direct) }; direct.close()
         runCatching { track?.dispose() }; track = null
         runCatching { source?.dispose() }; source = null
         runCatching { helper?.dispose() }; helper = null
