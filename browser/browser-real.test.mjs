@@ -27,7 +27,7 @@ function fixture(name){
 const v=fixture('video'),a=fixture('audio');
 v.codec='avc1.'+v.init.subarray(v.init.indexOf('avcC')+5,v.init.indexOf('avcC')+8).toString('hex');
 a.codec='mp4a.40.2';
-const sessions=new Map();let retryConflicts=0;
+const sessions=new Map();let retryConflicts=0,mixedBatches=0,mediaInitRequests=0,forceRestart=false;
 const csp="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; media-src blob:; img-src blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
 const send=(res,status,data,headers={})=>{res.writeHead(status,{...headers,'Cache-Control':'no-store','Content-Security-Policy':csp});res.end(data)};
 const json=(r,status,data)=>send(r,status,JSON.stringify(data),{'Content-Type':'application/json'});
@@ -42,7 +42,7 @@ const server=http.createServer(async(req,res)=>{
    const ecdh=crypto.createECDH('prime256v1'),publicKey=ecdh.generateKeys(),salt=crypto.randomBytes(32),id=crypto.randomUUID();
    const key=Buffer.from(crypto.hkdfSync('sha256',ecdh.computeSecret(Buffer.from(body.publicKey,'base64')),salt,'EkranKoprusu/frame/v1',32));
    sessions.set(id,{key,counter:0n,authenticated:false});
-   json(res,200,{id,version:'1.7',publicKey:publicKey.toString('base64'),salt:salt.toString('base64')});return;
+   json(res,200,{id,protocol:2,publicKey:publicKey.toString('base64'),salt:salt.toString('base64')});return;
   }
   const s=sessions.get(body.id);if(!s){json(res,401,{error:'Oturum sona erdi.'});return}
   const packet=Buffer.from(body.packet,'base64'),counter=packet.readBigUInt64BE(4);
@@ -58,12 +58,28 @@ const server=http.createServer(async(req,res)=>{
   if(req.url==='/media'){
    if(!s.authenticated){json(res,403,{error:'PIN gerekli.'});return}
    const tr=request.track==='video'?v:a;
-   const seq=request.after<0?0:request.after+1;
+   assert.equal(request.after,-1,'Only initialization uses individual requests');mediaInitRequests++;const seq=0;
    const data=seq===0?tr.init:tr.parts[seq-1];
    if(!data){send(res,204);return}
    const codec=Buffer.from(tr.codec),header=Buffer.alloc(18);
    header.writeBigUInt64BE(1n);header.writeBigUInt64BE(BigInt(seq),8);header.writeUInt16BE(codec.length,16);
    send(res,200,seal(s.key,Buffer.concat([header,codec,data])));return;
+  }
+  if(req.url==='/batch'){
+   if(!s.authenticated){json(res,403,{error:'PIN gerekli.'});return}
+   const header=Buffer.alloc(10);header.writeBigUInt64BE(1n);header[8]=2;
+   if(forceRestart){forceRestart=false;header[8]=3;send(res,200,seal(s.key,header));return}
+   const data=[];
+   for(const [track,tr,after,limit] of [[0,v,request.videoAfter,2],[1,a,request.audioAfter,8]]){
+    for(let i=after;i<Math.min(tr.parts.length,after+limit);i++){
+     const part=tr.parts[i],h=Buffer.alloc(13);h[0]=track;h.writeBigUInt64BE(BigInt(i+1),1);h.writeUInt32BE(part.length,9);data.push({track,h,part});
+    }
+   }
+   if(!data.length){send(res,204);return}
+   if(data.some(p=>p.track===0)&&data.some(p=>p.track===1))mixedBatches++;
+   header[9]=data.length;
+   await new Promise(r=>setTimeout(r,35));
+   send(res,200,seal(s.key,Buffer.concat([header,...data.flatMap(p=>[p.h,p.part])])));return;
   }
   if(req.url==='/leave'){sessions.delete(body.id);json(res,200,{ok:true});return}
   send(res,404,'');
@@ -91,6 +107,8 @@ try{
  const evaluate=async expression=>{const r=await cdp('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});if(r.exceptionDetails)throw Error(JSON.stringify(r.exceptionDetails));return r.result.value};
  const wait=async(expression,timeout=15000)=>{const start=Date.now();while(Date.now()-start<timeout){if(await evaluate(expression))return;await new Promise(r=>setTimeout(r,100))}throw Error('Timed out: '+expression+' status: '+await evaluate('document.getElementById("status")?.textContent'))};
  await wait('document.readyState==="complete" && typeof BridgeCrypto!=="undefined"');
+ assert.equal(await evaluate('document.title'), 'Ekran Köprüsü');
+ assert.equal(await evaluate('document.querySelector("header h1").textContent'),'Ekran Köprüsü');
  const submit=code=>evaluate(`document.getElementById('pin').value='${code}';document.getElementById('pin').dispatchEvent(new Event('input'));document.getElementById('connect').click();true`);
  await submit('01234568');await wait('document.getElementById("status").textContent.includes("PIN yanlış")');
  await submit('01234567');
@@ -99,6 +117,11 @@ try{
  await wait('document.getElementById("screenVideo").currentTime>0.3');
  assert.equal(await evaluate('player.tracks.length'),2);
  assert.equal(await evaluate('document.getElementById("screenVideo").error'),null);
+ assert(mixedBatches>0);assert.equal(mediaInitRequests,2);
+ const originalPlayer=await evaluate('player.url');
+ forceRestart=true;
+ await wait('player!==null && player.url!=='+JSON.stringify(originalPlayer)+' && connected && video.videoWidth>0');
+ await wait('document.getElementById("screenVideo").currentTime>0.3');
  await evaluate('document.getElementById("disconnect").click();true');
  await wait('document.getElementById("status").textContent.startsWith("Bağlantı kesildi.")');
  assert.equal(await evaluate('document.getElementById("pin").value'),'');
@@ -110,5 +133,5 @@ try{
  await evaluate('document.getElementById("disconnect").click();true');
  await wait('document.getElementById("status").textContent.startsWith("Bağlantı kesildi.")');
  assert.equal(exceptions.length,0,exceptions.join(';'));
- console.log('Real Chromium: encrypted PIN-only authorization, H.264/AAC playback, disconnect, stale-lease retry and same-page reconnection passed.');
+ console.log('Real Chromium: encrypted batched H.264/AAC playback, live-edge reset, disconnect and same-page reconnection passed.');
 }finally{socket?.close();chrome.kill();server.closeAllConnections();await new Promise(r=>server.close(r));}

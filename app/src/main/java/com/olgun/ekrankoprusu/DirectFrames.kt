@@ -27,7 +27,7 @@ class DirectFrames(private val clock: () -> Long = { System.nanoTime()/1_000_000
         val id=UUID.randomUUID().toString()
         sessions[id]=Session(address,crypto,clock())
         return JSONObject().put("id",id).put("publicKey",Base64.getEncoder().encodeToString(crypto.publicKey))
-            .put("salt",Base64.getEncoder().encodeToString(crypto.salt)).put("version","1.7")
+            .put("salt",Base64.getEncoder().encodeToString(crypto.salt)).put("protocol",2)
     }
     private fun checked(address:InetAddress,id:String,encoded:String,action:String):Pair<Session,JSONObject> {
         prune()
@@ -85,6 +85,31 @@ class DirectFrames(private val clock: () -> Long = { System.nanoTime()/1_000_000
         synchronized(this){
             if(closed||sessions[id]!==s||!s.authenticated)throw BridgeException(401,"Oturum sona erdi.")
             if(part.sequence>0)s.viewed=true
+        }
+        return encrypted
+    }
+    fun batch(address:InetAddress,id:String,encoded:String):ByteArray? {
+        val s:Session;val batch:MediaBuffer.Batch
+        synchronized(this){
+            val (session,body)=checked(address,id,encoded,"batch")
+            s=session
+            if(!s.authenticated)throw BridgeException(403,"Geçerli PIN ile bağlanın.")
+            val epoch=body.optLong("generation",-1)
+            val vAfter=body.optLong("videoAfter",-1)
+            val aAfter=body.optLong("audioAfter",-1)
+            if(epoch<0||vAfter<0||aAfter<0)throw BridgeException(400,"Geçersiz medya sırası.")
+            s.last=clock();lastViewerActivity=s.last
+            batch=media.batch(epoch,vAfter,aAfter,body.optBoolean("audio"))
+        }
+        if(!batch.restart&&batch.parts.isEmpty())return null
+        val data=ByteBuffer.allocate(10+batch.parts.sumOf{13+it.data.size})
+        data.putLong(batch.generation).put(((if(batch.restart)1 else 0) or (if(batch.audio)2 else 0)).toByte())
+            .put(batch.parts.size.toByte())
+        for(p in batch.parts)data.put((if(p.video)0 else 1).toByte()).putLong(p.seq).putInt(p.data.size).put(p.data)
+        val encrypted=s.crypto.seal(data.array())
+        synchronized(this){
+            if(closed||sessions[id]!==s||!s.authenticated)throw BridgeException(401,"Oturum sona erdi.")
+            if(batch.parts.any{it.video})s.viewed=true
         }
         return encrypted
     }

@@ -45,7 +45,7 @@ class LanServerTest {
         frames.media.configure(epoch,true,init)
         frames.media.publish(epoch,true,0,byteArrayOf(4,5,6))
         val lan=LocalNetwork(InetAddress.getByName("127.0.0.1") as Inet4Address,32)
-        LanServer(lan,"01234567","<html>v1.7</html>".toByteArray(),frames).use {server->
+        LanServer(lan,"01234567","<html>Ekran Köprüsü</html>".toByteArray(),frames).use {server->
             server.start()
             assertEquals(200,request(server.url,"/").code)
             val pair=KeyPairGenerator.getInstance("EC").apply{initialize(ECGenParameterSpec("secp256r1"))}.generateKeyPair()
@@ -55,7 +55,7 @@ class LanServerTest {
                 val ch=request(server.url,"/challenge",JSONObject().put("publicKey",encoded))
                 assertEquals(200,ch.code)
                 val info=JSONObject(String(ch.data))
-                assertEquals("1.7",info.getString("version"))
+                assertEquals(2,info.getInt("protocol"))
                 val keyBytes=Base64.getDecoder().decode(info.getString("publicKey"))
                 val remote=KeyFactory.getInstance("EC").generatePublic(ECPublicKeySpec(ECPoint(BigInteger(1,keyBytes.copyOfRange(1,33)),BigInteger(1,keyBytes.copyOfRange(33,65))),pub.params))
                 val shared=KeyAgreement.getInstance("ECDH").run{init(pair.private);doPhase(remote,true);generateSecret()}
@@ -73,8 +73,10 @@ class LanServerTest {
                 init(Cipher.DECRYPT_MODE,key,GCMParameterSpec(128,packet.copyOfRange(0,12)));doFinal(packet.copyOfRange(12,packet.size))
             }
             fun media(after:Long)=body("media",JSONObject().put("track","video").put("generation",epoch).put("after",after))
+            fun batch(videoAfter:Long=0,audioAfter:Long=0)=body("batch",JSONObject().put("generation",epoch).put("videoAfter",videoAfter).put("audioAfter",audioAfter).put("audio",false))
             // A challenge key by itself must never authorize media.
             assertEquals(403,request(server.url,"/media",media(-1)).code)
+            assertEquals(403,request(server.url,"/batch",batch()).code)
             assertEquals(401,request(server.url,"/status",body("status")).code)
             assertEquals(401,request(server.url,"/join",body("join",JSONObject().put("pin","01234568"))).code)
             assertEquals(401,request(server.url,"/media",media(-1)).code)
@@ -97,10 +99,18 @@ class LanServerTest {
             val buf=ByteBuffer.wrap(decrypt(res.data));assertEquals(epoch,buf.long);assertEquals(0L,buf.long)
             val len=buf.short.toInt();val codec=ByteArray(len).also{buf.get(it)};assertEquals(init.codec,String(codec))
             assertArrayEquals(init.init,ByteArray(buf.remaining()).also{buf.get(it)})
-            val next=request(server.url,"/media",media(0))
+            val command=batch()
+            val next=request(server.url,"/batch",command)
             assertEquals(200,next.code);assertEquals(1,frames.viewerCount())
+            val b=ByteBuffer.wrap(decrypt(next.data))
+            assertEquals(epoch,b.long);assertEquals(0,b.get().toInt());assertEquals(1,b.get().toInt())
+            assertEquals(0,b.get().toInt());val sequence=b.long
+            assertEquals(3,b.int);assertArrayEquals(byteArrayOf(7,8,9),ByteArray(b.remaining()).also{b.get(it)})
+            assertEquals(401,request(server.url,"/batch",command).code)
+            assertEquals(204,request(server.url,"/batch",batch(sequence)).code)
             assertEquals(200,request(server.url,"/leave",body("leave")).code);assertEquals(0,frames.viewerCount())
             assertEquals(401,request(server.url,"/media",media(0)).code)
+            assertEquals(401,request(server.url,"/batch",batch()).code)
             // A browser-only disconnect leaves the capture and server alive, same URL and PIN.
             assertFalse(frames.idleExpired())
             fun rejoin(){

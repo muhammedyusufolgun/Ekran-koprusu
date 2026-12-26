@@ -72,6 +72,7 @@ class LanServer(
 
     private fun handle(socket: Socket) {
         socket.soTimeout = 3000
+        socket.tcpNoDelay = true
         val input = BufferedInputStream(socket.getInputStream())
         val request = readLine(input) ?: return
         val parts = request.split(' ')
@@ -100,7 +101,7 @@ class LanServer(
             reply(socket, 200, "text/html; charset=utf-8", html)
             return
         }
-        if (method != "POST" || path !in listOf("/challenge", "/join", "/status", "/media", "/leave")) {
+        if (method != "POST" || path !in listOf("/challenge", "/join", "/status", "/media", "/batch", "/leave")) {
             error(socket, 404, "Sayfa bulunamadı.")
             return
         }
@@ -138,6 +139,11 @@ class LanServer(
                     val media=direct.packet(socket.inetAddress,id,packet)
                     if(media==null)reply(socket,204,"application/octet-stream",byteArrayOf())
                     else reply(socket,200,"application/octet-stream",media)
+                }
+                "/batch" -> {
+                    val batch=direct.batch(socket.inetAddress,id,packet)
+                    if(batch==null)reply(socket,204,"application/octet-stream",byteArrayOf())
+                    else reply(socket,200,"application/octet-stream",batch)
                 }
                 "/leave" -> {direct.leave(socket.inetAddress,id,packet);replyJson(socket,200,JSONObject().put("ok",true))}
             }

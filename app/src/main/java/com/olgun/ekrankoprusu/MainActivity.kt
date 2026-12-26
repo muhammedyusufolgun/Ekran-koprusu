@@ -99,7 +99,7 @@ class MainActivity : Activity() {
             setPadding(0, dp(6), 0, dp(10))
         }
         card.addView(address)
-        card.addView(text("Oturum PIN'i • v1.7", 13f, faint).apply { gravity = Gravity.CENTER })
+        card.addView(text("Oturum PIN'i", 13f, faint).apply { gravity = Gravity.CENTER })
         pin = text("—", 28f, ink, true).apply {
             gravity = Gravity.CENTER
             letterSpacing = .08f
@@ -128,7 +128,7 @@ class MainActivity : Activity() {
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         }
         content.addView(status, LinearLayout.LayoutParams(-1, -2))
-        content.addView(text("PIN’i yalnız güvendiğiniz bilgisayarda kullanın. Bağlantı kesilirse 5 dakika içinde aynı PIN ile tekrar bağlanın. Paylaşımı bitirmek için Durdur’a basın.", 12f, faint).apply {
+        content.addView(text("PIN’i yalnız güvendiğiniz bilgisayarda kullanın. Bağlantı kesilirse 5 dakika içinde aynı PIN ile tekrar bağlanın. Ses izni daha sonra Android ayarlarından değiştirilebilir.", 12f, faint).apply {
             gravity = Gravity.CENTER
             setPadding(0, dp(7), 0, 0)
         })
@@ -142,7 +142,10 @@ class MainActivity : Activity() {
     }
 
     private fun startWithAudioPermission(){
-        if(Build.VERSION.SDK_INT>=29 && checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){
+        val prefs=getPreferences(MODE_PRIVATE)
+        if(Build.VERSION.SDK_INT>=29 && checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED &&
+            !prefs.getBoolean("audio_permission_requested",false)){
+            prefs.edit().putBoolean("audio_permission_requested",true).apply()
             requesting=true;update()
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO),AUDIO_REQUEST)
         }else requestCapture()

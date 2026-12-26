@@ -71,7 +71,9 @@ class NativeCapture(
         }.distinct()
         var encoder:VideoEncoder?=null
         for((w,h) in choices) {
-            encoder=runCatching {VideoEncoder(w,h,epoch,origin)}.getOrNull()
+            // Prefer short GOPs/low latency, but preserve resolution on encoders that reject these optional settings.
+            encoder=runCatching {VideoEncoder(w,h,epoch,origin,true)}.getOrNull()
+                ?:runCatching {VideoEncoder(w,h,epoch,origin,false)}.getOrNull()
             if(encoder!=null)break
         }
         val v=encoder?:error("H.264 encoder unavailable")
@@ -89,7 +91,7 @@ class NativeCapture(
         }catch(e:Exception){v.close();video=null;throw e}
     }
 
-    private inner class VideoEncoder(val width:Int,val height:Int,private val epoch:Long,private val origin:Long):AutoCloseable {
+    private inner class VideoEncoder(val width:Int,val height:Int,private val epoch:Long,private val origin:Long,private val lowLatency:Boolean):AutoCloseable {
         private val codec=MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
         val surface:Surface
         @Volatile private var running=true
@@ -101,7 +103,8 @@ class NativeCapture(
                     setInteger(MediaFormat.KEY_COLOR_FORMAT,MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
                     setInteger(MediaFormat.KEY_BIT_RATE,((width.toLong()*height*3).coerceIn(2_000_000,9_000_000)).toInt())
                     setInteger(MediaFormat.KEY_FRAME_RATE,30)
-                    setInteger(MediaFormat.KEY_I_FRAME_INTERVAL,1)
+                    if(lowLatency){setFloat(MediaFormat.KEY_I_FRAME_INTERVAL,.5f);setInteger(MediaFormat.KEY_LATENCY,1)}
+                    else setInteger(MediaFormat.KEY_I_FRAME_INTERVAL,1)
                     setInteger(MediaFormat.KEY_PROFILE,MediaCodecInfo.CodecProfileLevel.AVCProfileBaseline)
                     setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER,33_333)
                     if(Build.VERSION.SDK_INT>=29){setInteger(MediaFormat.KEY_MAX_B_FRAMES,0);setFloat(MediaFormat.KEY_MAX_FPS_TO_ENCODER,30f)}
@@ -217,7 +220,7 @@ class NativeCapture(
                             if(!configured||payload.isEmpty()||info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG!=0)continue
                             if(samples.isEmpty())segmentStart=info.presentationTimeUs.coerceAtLeast(0)
                             samples.add(FragmentedMp4.Sample(payload,1024))
-                            if(samples.size>=12){
+                            if(samples.size>=8){
                                 media.publish(epoch,false,segmentStart,FragmentedMp4.fragment(false,++seq,segmentStart*48_000/1_000_000,samples))
                                 samples=mutableListOf()
                             }
