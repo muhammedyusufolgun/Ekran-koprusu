@@ -35,6 +35,7 @@ jobs:
           npm run build
           node browser-real.test.mjs
       - name: Compile and test
+        if: ${{ !cancelled() }}
         run: gradle --no-daemon :app:testDebugUnitTest :app:assembleRelease :app:lintRelease
       - name: Prepare unsigned release and SDK signing tool
         run: |

@@ -10,11 +10,10 @@ const template=fs.readFileSync('../app/src/main/assets/viewer.html','utf8');
 const library=fs.readFileSync('../app/src/main/assets/bridge-crypto.js','utf8');
 const html=template.replace('/*__BRIDGE_CRYPTO__*/',library.replace(/<\/script/gi,'<\\/script'));
 const dir=fs.mkdtempSync('/tmp/ekran-chrome-');
-function fixture(name,args){
- const file=dir+'/'+name+'.mp4';
- const result=spawnSync('ffmpeg',['-hide_banner','-loglevel','error','-y',...args,'-movflags','+empty_moov+default_base_moof+frag_keyframe','-f','mp4',file],{encoding:'utf8'});
- assert.equal(result.status,0,result.stderr);
- const b=fs.readFileSync(file);let init=[],parts=[],pending=[];
+// Original synthetic video pattern and 440 Hz test tone generated once with FFmpeg.
+const fixtures=JSON.parse(fs.readFileSync('media-fixture.json','utf8'));
+function fixture(name){
+ const b=Buffer.from(fixtures[name],'base64');let init=[],parts=[],pending=[];
  for(let off=0;off+8<=b.length;){
   const n=b.readUInt32BE(off),type=b.toString('ascii',off+4,off+8);assert(n>=8&&off+n<=b.length);
   const box=b.subarray(off,off+n);off+=n;
@@ -25,8 +24,7 @@ function fixture(name,args){
  assert(parts.length>=3);
  return {init:Buffer.concat(init),parts};
 }
-const v=fixture('video',['-f','lavfi','-i','testsrc2=size=320x240:rate=30','-t','6','-an','-c:v','libx264','-pix_fmt','yuv420p','-profile:v','baseline','-level','3.0','-g','30','-keyint_min','30','-sc_threshold','0','-bf','0','-frag_duration','1000000']);
-const a=fixture('audio',['-f','lavfi','-i','sine=frequency=440:sample_rate=48000','-t','6','-vn','-c:a','aac','-ac','2','-b:a','160k','-frag_duration','240000']);
+const v=fixture('video'),a=fixture('audio');
 v.codec='avc1.'+v.init.subarray(v.init.indexOf('avcC')+5,v.init.indexOf('avcC')+8).toString('hex');
 a.codec='mp4a.40.2';
 const sessions=new Map();
