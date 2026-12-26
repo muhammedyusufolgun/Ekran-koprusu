@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Cache-Control" content="no-cache">
-<title>Ekran Köprüsü 1.3</title>
+<title>Ekran Köprüsü 1.4</title>
 <style>
 *{box-sizing:border-box}
 :root{font-family:Segoe UI,Arial,sans-serif;color:#1e293b;background:#f8fafc;color-scheme:light}
@@ -29,7 +29,7 @@ button:disabled{opacity:.45;cursor:not-allowed}
 button:focus-visible,input:focus-visible{outline:3px solid #7dd3fc;outline-offset:2px}
 .note{font-size:12px;color:#64748b;line-height:1.45;flex-basis:100%;margin:0}
 #stage{min-height:280px;height:calc(100vh - 230px);max-height:1000px;background:#101827;border-radius:12px;overflow:hidden;display:grid;place-items:center;position:relative}
-#screenImage{width:100%;height:100%;min-width:0;min-height:0;object-fit:contain;background:#101827}
+#screenVideo{width:100%;height:100%;min-width:0;min-height:0;object-fit:contain;background:#101827}
 [hidden]{display:none!important}
 #placeholder{position:absolute;color:#cbd5e1;text-align:center;padding:24px;pointer-events:none}
 #stage:fullscreen{width:100vw;height:100vh;border-radius:0;max-height:none}
@@ -38,7 +38,7 @@ footer{text-align:center;color:#a3a3a3;font-size:12px;padding:8px 12px 14px}
 </style>
 </head>
 <body>
-<header><h1>Ekran Köprüsü <span class="version">v1.3</span></h1><span id="status" role="status" aria-live="polite">PIN girin ve Bağlan'a basın.</span></header>
+<header><h1>Ekran Köprüsü <span class="version">v1.4</span></h1><span id="status" role="status" aria-live="polite">PIN girin ve Bağlan'a basın.</span></header>
 <main>
   <form class="panel" id="connectForm" autocomplete="off" novalidate>
     <label for="pin">Telefondaki 8 haneli PIN
@@ -47,10 +47,11 @@ footer{text-align:center;color:#a3a3a3;font-size:12px;padding:8px 12px 14px}
     <button id="connect" type="submit">Bağlan</button>
     <button id="disconnect" class="stop" type="button" disabled>Bağlantıyı Kes</button>
     <button id="fullScreen" class="secondary" type="button" disabled>Tam Ekran</button>
-    <p class="note">Telefon ve bilgisayar aynı güvenilir Wi-Fi ağında olmalıdır. Görüntü şifreli olarak aktarılır; ses ve uzaktan kontrol yoktur.</p>
+    <button id="sound" class="secondary" type="button" disabled>Sesi Aç</button>
+    <p class="note">Telefon ve bilgisayar aynı güvenilir Wi-Fi ağında olmalıdır. Telefonun izin verdiği medya sesi ve ekran şifreli aktarılır. Tarayıcı bağlantısı ayrıca telefondan onaylanmalıdır. HTTP sayfası yalnız güvenilir özel ağ içindir.</p>
   </form>
   <section id="stage" aria-label="Canlı telefon ekranı">
-    <img id="screenImage" alt="Canlı telefon ekranı" hidden>
+    <video id="screenVideo" playsinline hidden></video>
     <div id="placeholder">Telefon ekranı burada görüntülenecek.</div>
   </section>
 </main>
@@ -60,129 +61,177 @@ footer{text-align:center;color:#a3a3a3;font-size:12px;padding:8px 12px 14px}
 </script>
 <script>
 'use strict';
-const el = id => document.getElementById(id);
-const image=el('screenImage'), pinField=el('pin'), status=el('status');
-const jsonHeaders={'Content-Type':'application/json','X-Ekran-Request':'1'};
-let sessionId='', generation=0, pending=false, established=false, aborter=null, currentUrl='', key=null;
-function message(value,error=false){status.textContent=value;status.dataset.error=String(error);}
+const el=id=>document.getElementById(id);
+const video=el('screenVideo'),pin=el('pin'),status=el('status');
+const headers={'Content-Type':'application/json','X-Ekran-Request':'1'};
+let generation=0,session=null,controller=null,player=null,connected=false,busy=false,wantSound=true;
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const enc=new TextEncoder(),dec=new TextDecoder();
+function b64(bytes){let str='';for(let i=0;i<bytes.length;i++)str+=String.fromCharCode(bytes[i]);return btoa(str)}
+function unb64(s){return Uint8Array.from(atob(s),c=>c.charCodeAt(0))}
+function message(s,error=false){status.textContent=s;status.dataset.error=String(error)}
 function buttons(){
-  const busy=pending||established;
-  el('connect').disabled=busy;
-  el('connect').textContent=pending?'Bağlanıyor…':'Bağlan';
-  el('disconnect').disabled=!busy;
-  el('disconnect').textContent=established?'Bağlantıyı Kes':(pending?'İptal':'Bağlantıyı Kes');
-  el('fullScreen').disabled=!established||image.hidden;
-  pinField.readOnly=busy;
-  pinField.type='text';
-  el('placeholder').hidden=!image.hidden;
+ el('connect').disabled=busy;
+ el('connect').textContent=busy&&!connected?'Bağlanıyor…':'Bağlan';
+ el('disconnect').disabled=!busy;
+ el('disconnect').textContent=connected?'Bağlantıyı Kes':'İptal';
+ pin.readOnly=busy;pin.type='text';
+ el('fullScreen').disabled=!connected;
+ el('sound').disabled=!connected||!player?.audio;
+ el('sound').textContent=video.muted||video.paused?'Sesi Aç':'Sesi Kapat';
+ el('placeholder').hidden=connected;
 }
-function leave(id){if(id) fetch('/leave',{method:'POST',headers:jsonHeaders,body:JSON.stringify({id}),keepalive:true,cache:'no-store',referrerPolicy:'same-origin'}).catch(()=>{});}
-function reset(value='Bağlantı kesildi.',error=false){
-  generation++;
-  const id=sessionId;sessionId='';
-  if(aborter)aborter.abort();aborter=null;
-  if(key){key.fill(0);key=null;}
-  pending=false;established=false;
-  image.hidden=true;image.removeAttribute('src');
-  if(currentUrl)URL.revokeObjectURL(currentUrl);currentUrl='';
-  leave(id);buttons();message(value,error);
+async function post(path,body,signal,timeout=8000){
+ const c=new AbortController(),abort=()=>c.abort();
+ if(signal?.aborted)c.abort();else signal?.addEventListener('abort',abort,{once:true});
+ const timer=setTimeout(abort,timeout);
+ try{
+  const r=await fetch(path,{method:'POST',headers,body:JSON.stringify(body),cache:'no-store',signal:c.signal,referrerPolicy:'same-origin',keepalive:path==='/leave'});
+  if(!r.ok){let msg='Telefon isteği reddetti ('+r.status+').';try{msg=(await r.json()).error||msg}catch(_){}throw Object.assign(Error(msg),{httpStatus:r.status});}
+  if(r.status===204)return null;
+  return path==='/status'||path==='/media'?new Uint8Array(await r.arrayBuffer()):await r.json();
+ }finally{clearTimeout(timer);signal?.removeEventListener('abort',abort)}
 }
-function b64(bytes){return btoa(String.fromCharCode(...bytes));}
-function unb64(str){return Uint8Array.from(atob(str),c=>c.charCodeAt(0));}
-const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
-async function post(path,body,signal,ms=8000){
-  const controller=new AbortController();
-  const abort=()=>controller.abort();
-  if(signal.aborted)abort();else signal.addEventListener('abort',abort,{once:true});
-  const timer=setTimeout(abort,ms);
-  try{
-    const response=await fetch(path,{method:'POST',headers:jsonHeaders,body:JSON.stringify(body),cache:'no-store',signal:controller.signal,referrerPolicy:'same-origin'});
-    if(!response.ok){
-      let msg='Telefon isteği reddetti ('+response.status+').';
-      try{msg=(await response.json()).error||msg;}catch(_){}
-      throw Object.assign(new Error(msg),{httpStatus:response.status});
+function command(s,action,extra={}){
+ const nonce=new Uint8Array(12);
+ nonce.set(s.prefix);
+ new DataView(nonce.buffer).setBigUint64(4,++s.counter);
+ return {id:s.id,packet:b64(BridgeCrypto.encrypt(s.key,nonce,enc.encode(JSON.stringify({id:s.id,action,...extra}))))};
+}
+async function secure(s,action,extra={},signal){
+ const result=await post('/'+action,command(s,action,extra),signal);
+ return result instanceof Uint8Array?BridgeCrypto.decrypt(s.key,result):result;
+}
+function mediaPacket(data){
+ if(!data||data.length<19)return null;
+ const v=new DataView(data.buffer,data.byteOffset,data.byteLength),n=v.getUint16(16);
+ if(n<1||n>64||data.length<=18+n)throw Error('Geçersiz medya paketi');
+ const epoch=Number(v.getBigUint64(0)),sequence=Number(v.getBigUint64(8));
+ if(!Number.isSafeInteger(epoch)||!Number.isSafeInteger(sequence))throw Error('Geçersiz medya sırası');
+ return {epoch,sequence,codec:dec.decode(data.subarray(18,18+n)),bytes:data.subarray(18+n)};
+}
+function closePlayer(){
+ const p=player;player=null;
+ video.pause();video.removeAttribute('src');video.load();
+ if(p?.url)URL.revokeObjectURL(p.url);
+}
+function reset(msg='Bağlantı kesildi.',err=false){
+ generation++;controller?.abort();controller=null;
+ const s=session;session=null;
+ if(s?.key){secure(s,'leave').catch(()=>{});s.key.fill(0);}
+ closePlayer();busy=false;connected=false;video.hidden=true;buttons();message(msg,err);
+}
+function once(target,event,signal,timeout=6000){
+ return new Promise((resolve,reject)=>{
+  let timer;const done=(err)=>{clearTimeout(timer);target.removeEventListener(event,ok);target.removeEventListener('error',bad);signal?.removeEventListener('abort',cancel);err?reject(err):resolve()};
+  const ok=()=>done(),bad=()=>done(Error('Medya tarayıcıda açılamadı.')),cancel=()=>done(Error('İptal edildi'));
+  if(signal?.aborted){cancel();return}
+  target.addEventListener(event,ok,{once:true});target.addEventListener('error',bad,{once:true});signal?.addEventListener('abort',cancel,{once:true});timer=setTimeout(()=>done(Error('Medya zaman aşımı')),timeout);
+ });
+}
+async function append(buffer,bytes,signal){
+ if(buffer.updating)await once(buffer,'updateend',signal);
+ buffer.appendBuffer(bytes);
+ await once(buffer,'updateend',signal);
+}
+async function makePlayer(s,info,signal){
+ closePlayer();
+ if(typeof MediaSource==='undefined')throw Error('Bu tarayıcı canlı MP4 yayınını desteklemiyor. Güncel Chrome veya Edge kullanın.');
+ const init=mediaPacket(await secure(s,'media',{track:'video',generation:info.generation,after:-1},signal));
+ if(!init||init.epoch!==info.generation||init.sequence!==0)return null;
+ const audioInit=info.audio?mediaPacket(await secure(s,'media',{track:'audio',generation:info.generation,after:-1},signal)):null;
+ if(info.audio&&(!audioInit||audioInit.epoch!==info.generation||audioInit.sequence!==0))return null;
+ const mime='video/mp4; codecs="'+init.codec+'"';
+ const audioMime=audioInit?'audio/mp4; codecs="'+audioInit.codec+'"':'';
+ if(!MediaSource.isTypeSupported(mime)||audioMime&&!MediaSource.isTypeSupported(audioMime))throw Error('Tarayıcı H.264/AAC yayın biçimini desteklemiyor.');
+ const source=new MediaSource(),url=URL.createObjectURL(source);
+ const p={source,url,epoch:info.generation,audio:!!audioInit,tracks:[]};player=p;
+ video.muted=!wantSound;video.src=url;video.hidden=false;
+ await once(source,'sourceopen',signal);
+ const v=source.addSourceBuffer(mime);
+ await append(v,init.bytes,signal);p.tracks.push({name:'video',buffer:v,after:0});
+ if(audioInit){const a=source.addSourceBuffer(audioMime);await append(a,audioInit.bytes,signal);p.tracks.push({name:'audio',buffer:a,after:0})}
+ return p;
+}
+async function maintain(p,signal){
+ const ranges=video.buffered;
+ if(!ranges.length)return;
+ const start=ranges.start(ranges.length-1),end=ranges.end(ranges.length-1);
+ if(end-start<.35)return;
+ if(!connected||video.currentTime<start||end-video.currentTime>4||video.currentTime>end+.1){
+  video.currentTime=Math.max(start,end-1.1);
+ }
+ if(!connected){
+  connected=true;video.hidden=false;
+  try{await video.play()}catch(_){video.muted=true;await video.play().catch(()=>{});}
+  buttons();
+ }else if(video.paused&&!video.ended){await video.play().catch(()=>{})}
+ for(const t of p.tracks){
+  const b=t.buffer;
+  if(b.buffered.length&&video.currentTime-b.buffered.start(0)>12&&!b.updating){
+   b.remove(0,Math.max(0,video.currentTime-5));await once(b,'updateend',signal);
+  }
+ }
+}
+async function connect(e){
+ e.preventDefault();if(busy)return;
+ const entered=pin.value.trim();if(!/^\d{8}$/.test(entered)){message('8 haneli PIN girin.',true);return}
+ if(typeof BridgeCrypto==='undefined'||!globalThis.crypto?.getRandomValues){message('Tarayıcı şifreleme bileşenini desteklemiyor.',true);return}
+ const g=++generation;busy=true;connected=false;controller=new AbortController();const signal=controller.signal;
+ buttons();message('Güvenli oturum hazırlanıyor…');
+ let keys;
+ try{
+  keys=BridgeCrypto.generate();
+  const c=await post('/challenge',{publicKey:b64(keys.publicKey)},signal);
+  if(g!==generation)return;
+  if(c.version!=='1.4')throw Error('Telefon ve tarayıcı sürümleri farklı.');
+  const key=BridgeCrypto.derive(keys.secret,unb64(c.publicKey),unb64(c.salt));keys.secret.fill(0);keys=null;
+  const prefix=crypto.getRandomValues(new Uint8Array(4));prefix[0]|=128;
+  const s={id:c.id,key,prefix,counter:0n};session=s;
+  await secure(s,'join',{pin:entered},signal);
+  const code=BridgeCrypto.verifyCode(key);
+  message('Telefondan bağlantıyı onaylayın. Doğrulama kodu: '+code);
+  let info,lastStatus=0,failures=0;
+  const began=Date.now();
+  while(g===generation&&!signal.aborted){
+   try{
+    if(!info||Date.now()-lastStatus>1000){
+     const packet=await secure(s,'status',{},signal);info=JSON.parse(dec.decode(packet));lastStatus=Date.now();
+     if(!info.approved){if(Date.now()-began>61000)throw Object.assign(Error('Telefon onayı zaman aşımına uğradı.'),{httpStatus:408});await sleep(350);continue;}
     }
-    const data=response.status===204?null:await(path==='/frame'?response.arrayBuffer():response.json());
-    return {response,data};
-  }finally{clearTimeout(timer);signal.removeEventListener('abort',abort);}
-}
-function paint(next){
-  return new Promise((resolve,reject)=>{
-    const preview=new Image();
-    preview.onload=()=>resolve();
-    preview.onerror=()=>reject(new Error('Görüntü tarayıcıda açılamadı.'));
-    preview.src=next;
-  });
-}
-async function connect(evt){
-  evt.preventDefault();
-  if(pending||established)return;
-  const enteredPin=pinField.value.trim();
-  if(!/^\d{8}$/.test(enteredPin)){message('Telefonda gösterilen 8 rakamı eksiksiz girin.',true);pinField.focus();return;}
-  pinField.value=enteredPin;
-  if(typeof BridgeCrypto==='undefined'){message('Şifreleme bileşeni yüklenemedi. Telefonda paylaşımı yeniden başlatın.',true);return;}
-  if(!globalThis.crypto||!globalThis.crypto.getRandomValues){message('Tarayıcı güvenli rastgele sayı üretimini desteklemiyor. Chrome veya Edge deneyin.',true);return;}
-  const current=++generation;
-  pending=true;established=false;aborter=new AbortController();
-  const signal=aborter.signal;
-  buttons();message('PIN doğrulanıyor…');
-  let keys,phase='anahtar oluşturma';
-  try{
-    keys=BridgeCrypto.generate();
-    phase='PIN doğrulama';
-    const {data:result}=await post('/join',{pin:enteredPin,publicKey:b64(keys.publicKey)},signal);
-    if(current!==generation){leave(result.id);return;}
-    if(result.version!=='1.3'){throw new Error('Telefon ve tarayıcı sürümleri farklı. Yeni adresi açın.');}
-    sessionId=result.id;
-    phase='şifreli oturum';
-    key=BridgeCrypto.derive(keys.secret,unb64(result.publicKey),unb64(result.salt));
-    keys.secret.fill(0);keys=null;
-    message('PIN doğru. Telefon ekranı bekleniyor…');
-    phase='görüntü aktarımı';
-    let after=0,failures=0;
-    const started=Date.now();
-    while(current===generation&&!signal.aborted){
-      try{
-        const {response,data}=await post('/frame',{id:sessionId,after},signal,7000);
-        if(current!==generation)return;
-        if(data!==null){
-          const sequence=Number(response.headers.get('X-Frame-Sequence'));
-          if(!Number.isSafeInteger(sequence)||sequence<=after)throw new Error('Geçersiz görüntü sırası.');
-          const jpeg=BridgeCrypto.decrypt(key,new Uint8Array(data));
-          const next=URL.createObjectURL(new Blob([jpeg],{type:'image/jpeg'}));
-          try{await paint(next);}catch(err){URL.revokeObjectURL(next);throw err;}
-          if(current!==generation){URL.revokeObjectURL(next);return;}
-          image.src=next;image.hidden=false;
-          if(currentUrl)URL.revokeObjectURL(currentUrl);
-          currentUrl=next;after=sequence;
-          if(!established){established=true;pending=false;buttons();}
-          message('Canlı bağlantı');
-        }
-        failures=0;
-        if(!established&&Date.now()-started>25000)throw Object.assign(new Error('PIN doğru ancak telefon ekran görüntüsü göndermiyor. Telefonda ekranı açık tutun ve paylaşımı yeniden başlatın.'),{httpStatus:408});
-        await sleep(data?35:100);
-      }catch(err){
-        if(current!==generation||signal.aborted)return;
-        if(err.httpStatus||++failures>=3)throw err;
-        message('Görüntü bağlantısı yeniden deneniyor…');
-        await sleep(350);
-      }
+    if(!info.ready){message('Telefonun video kodlayıcısı hazırlanıyor…');await sleep(200);continue}
+    if(!player||player.epoch!==info.generation||player.audio!==info.audio||video.error){
+     connected=false;buttons();message('Canlı yayın hazırlanıyor…');
+     if(!await makePlayer(s,info,signal)){info=null;await sleep(100);continue}
     }
-  }catch(err){
-    if(current===generation){
-      const reason=err.name==='AbortError'?'Telefon yanıt vermedi. Yeni bağlantı adresini kontrol edin.':(err.message||'Bağlantı kurulamadı.');
-      reset('Hata ('+phase+'): '+reason,true);
+    const p=player;let received=false,restart=false;
+    for(const track of p.tracks){
+     const packet=mediaPacket(await secure(s,'media',{track:track.name,generation:p.epoch,after:track.after},signal));
+     if(g!==generation)return;
+     if(!packet)continue;
+     if(packet.epoch!==p.epoch||packet.sequence===0){info=null;restart=true;break}
+     if(packet.sequence<=track.after)throw Error('Medya sırası geçersiz');
+     await append(track.buffer,packet.bytes,signal);track.after=packet.sequence;received=true;
     }
-  }finally{if(keys)keys.secret.fill(0);}
+    if(restart){closePlayer();continue}
+    await maintain(p,signal);
+    if(connected)message(p.audio?'Canlı görüntü ve dahili ses':'Canlı görüntü • Ses izni yok veya kaynak izin vermiyor');
+    failures=0;await sleep(received?15:100);
+   }catch(err){
+    if(signal.aborted||g!==generation)return;
+    if(err.httpStatus||++failures>=5)throw err;
+    message('Bağlantı yeniden deneniyor…');closePlayer();info=null;await sleep(350);
+   }
+  }
+ }catch(err){if(g===generation)reset('Bağlantı: '+(err.message||'Bağlantı kurulamadı.'),true)}
+ finally{keys?.secret.fill(0)}
 }
-pinField.addEventListener('input',()=>{pinField.value=pinField.value.replace(/[^0-9]/g,'').slice(0,8);});
+pin.addEventListener('input',()=>pin.value=pin.value.replace(/[^0-9]/g,'').slice(0,8));
 el('connectForm').addEventListener('submit',connect);
 el('disconnect').addEventListener('click',()=>reset());
-el('fullScreen').addEventListener('click',async()=>{
-  try{if(document.fullscreenElement)await document.exitFullscreen();else await el('stage').requestFullscreen();}
-  catch(_){message('Tam ekran tarayıcı tarafından engellendi.',true);}
-});
-document.addEventListener('fullscreenchange',()=>{el('fullScreen').textContent=document.fullscreenElement?'Tam Ekrandan Çık':'Tam Ekran';});
+el('sound').addEventListener('click',async()=>{wantSound=video.paused||video.muted;video.muted=!wantSound;await video.play().catch(()=>{});buttons()});
+el('fullScreen').addEventListener('click',async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await el('stage').requestFullscreen()}catch(_){message('Tam ekran açılamadı.',true)}});
+document.addEventListener('fullscreenchange',()=>el('fullScreen').textContent=document.fullscreenElement?'Tam Ekrandan Çık':'Tam Ekran');
 window.addEventListener('pagehide',()=>reset());
 buttons();
 </script>

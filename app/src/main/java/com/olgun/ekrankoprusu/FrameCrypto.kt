@@ -18,7 +18,7 @@ import javax.crypto.spec.SecretKeySpec
 
 /** P-256 ephemeral ECDH, HKDF-SHA256 and AES-256-GCM. No shared long-lived key. */
 class FrameCrypto private constructor(val publicKey: ByteArray, val salt: ByteArray, private val key: ByteArray) {
-    private val noncePrefix = ByteArray(4).also { SecureRandom().nextBytes(it) }
+    private val noncePrefix = ByteArray(4).also { SecureRandom().nextBytes(it); it[0]=(it[0].toInt() and 0x7f).toByte() }
     private val counter = AtomicLong(0)
     private val secret = SecretKeySpec(key, "AES")
 
@@ -29,6 +29,20 @@ class FrameCrypto private constructor(val publicKey: ByteArray, val salt: ByteAr
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, secret, GCMParameterSpec(128, nonce))
         return nonce + cipher.doFinal(jpeg)
+    }
+
+    fun open(packet:ByteArray):ByteArray {
+        require(packet.size in 29..4096 && packet[0].toInt() and 0x80 != 0)
+        val cipher=Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE,secret,GCMParameterSpec(128,packet.copyOfRange(0,12)))
+        return cipher.doFinal(packet,12,packet.size-12)
+    }
+    fun code():String {
+        val mac=Mac.getInstance("HmacSHA256")
+        mac.init(SecretKeySpec(key,"HmacSHA256"))
+        val digest=mac.doFinal("EkranKoprusu/verify/v1".toByteArray(Charsets.UTF_8))
+        val n=ByteBuffer.wrap(digest).int.toLong() and 0xffffffffL
+        return String.format(java.util.Locale.US,"%06d",n%1_000_000)
     }
 
     companion object {

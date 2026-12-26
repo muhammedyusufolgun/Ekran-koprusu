@@ -1,6 +1,8 @@
 package com.olgun.ekrankoprusu
 
+import android.Manifest
 import android.app.Activity
+import android.content.pm.PackageManager
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
@@ -28,6 +30,8 @@ class MainActivity : Activity() {
     private lateinit var pin: TextView
     private lateinit var devices: TextView
     private lateinit var action: Button
+    private lateinit var approvalPanel: LinearLayout
+    private lateinit var approvalText: TextView
     private var requesting = false
     private val handler = Handler(Looper.getMainLooper())
     private val accent = Color.rgb(2, 132, 199)
@@ -97,7 +101,7 @@ class MainActivity : Activity() {
             setPadding(0, dp(6), 0, dp(10))
         }
         card.addView(address)
-        card.addView(text("Oturum PIN'i • v1.3", 13f, faint).apply { gravity = Gravity.CENTER })
+        card.addView(text("Oturum PIN'i • v1.4", 13f, faint).apply { gravity = Gravity.CENTER })
         pin = text("—", 28f, ink, true).apply {
             gravity = Gravity.CENTER
             letterSpacing = .08f
@@ -115,18 +119,33 @@ class MainActivity : Activity() {
                 if (ShareService.state.running) {
                     startService(Intent(this@MainActivity, ShareService::class.java).setAction(ShareService.ACTION_STOP))
                 } else if (!requesting) {
-                    requestCapture()
+                    startWithAudioPermission()
                 }
             }
         }
         content.addView(action, LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(8) })
+        approvalPanel=LinearLayout(this).apply{
+            orientation=LinearLayout.VERTICAL
+            background=rounded(Color.WHITE,12,accent)
+            setPadding(dp(12),dp(12),dp(12),dp(12))
+            visibility=View.GONE
+        }
+        approvalText=text("",15f,ink,true).apply{gravity=Gravity.CENTER}
+        approvalPanel.addView(approvalText)
+        approvalPanel.addView(button("Kodu doğrula ve izin ver",accent,Color.WHITE).apply{
+            setOnClickListener{respondToApproval(true)}
+        },LinearLayout.LayoutParams(-1,dp(48)))
+        approvalPanel.addView(button("Reddet",Color.rgb(185,28,28),Color.WHITE).apply{
+            setOnClickListener{respondToApproval(false)}
+        },LinearLayout.LayoutParams(-1,dp(48)))
+        content.addView(approvalPanel,LinearLayout.LayoutParams(-1,-2).apply{topMargin=dp(10)})
         status = text("", 14f, faint).apply {
             gravity = Gravity.CENTER
             setPadding(dp(4), dp(14), dp(4), 0)
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         }
         content.addView(status, LinearLayout.LayoutParams(-1, -2))
-        content.addView(text("Yalnızca güvendiğiniz yerel Wi-Fi ağını kullanın.", 12f, faint).apply {
+        content.addView(text("Yalnızca güvenilir, özel Wi-Fi ağı kullanın. Ses izni sadece dahili medya sesi içindir.", 12f, faint).apply {
             gravity = Gravity.CENTER
             setPadding(0, dp(7), 0, 0)
         })
@@ -137,6 +156,21 @@ class MainActivity : Activity() {
         setContentView(root)
         root.requestApplyInsets()
         update()
+    }
+
+    private fun respondToApproval(allow:Boolean){
+        val pending=ShareService.state.approval?:return
+        startService(Intent(this,ShareService::class.java).setAction(if(allow)ShareService.ACTION_APPROVE else ShareService.ACTION_REJECT).putExtra("id",pending.id))
+    }
+    private fun startWithAudioPermission(){
+        if(Build.VERSION.SDK_INT>=29 && checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){
+            requesting=true;update()
+            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO),AUDIO_REQUEST)
+        }else requestCapture()
+    }
+    override fun onRequestPermissionsResult(requestCode:Int,permissions:Array<out String>,grantResults:IntArray){
+        super.onRequestPermissionsResult(requestCode,permissions,grantResults)
+        if(requestCode==AUDIO_REQUEST){requesting=false;requestCapture()}
     }
 
     @Suppress("DEPRECATION")
@@ -183,6 +217,10 @@ class MainActivity : Activity() {
 
     private fun update() {
         val current = ShareService.state
+        val pending=current.approval
+        approvalPanel.visibility=if(pending==null)View.GONE else View.VISIBLE
+        if(pending!=null)approvalText.text="Bilgisayar: ${pending.address}\nTarayıcıdaki doğrulama kodu ile karşılaştırın: ${pending.code}"
+
         val displayedAddress = current.url.ifEmpty { "Paylaşımı başlatın" }
         val displayedPin = current.pin.ifEmpty { "—" }
         if (address.text.toString() != displayedAddress) address.text = displayedAddress
@@ -227,5 +265,5 @@ class MainActivity : Activity() {
     private fun View.isNavigationBarContrastEnforcedCompat() {
         if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
     }
-    companion object { private const val CAPTURE_REQUEST = 100 }
+    companion object { private const val CAPTURE_REQUEST = 100; private const val AUDIO_REQUEST=101 }
 }

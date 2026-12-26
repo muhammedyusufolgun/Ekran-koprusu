@@ -8,7 +8,6 @@ import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.nio.charset.StandardCharsets
-import java.security.MessageDigest
 import java.util.Collections
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.ThreadPoolExecutor
@@ -24,9 +23,6 @@ class LanServer(
     private val listener = ServerSocket()
     private val sockets = Collections.synchronizedSet(mutableSetOf<Socket>())
     private val workers = ThreadPoolExecutor(4, 4, 0L, TimeUnit.MILLISECONDS, ArrayBlockingQueue(8))
-    private val rateLock = Any()
-    private var windowStart = System.nanoTime() / 1_000_000
-    private var attempts = 0
     @Volatile private var closed = false
     val url: String
     private val authority: String
@@ -104,12 +100,12 @@ class LanServer(
             reply(socket, 200, "text/html; charset=utf-8", html)
             return
         }
-        if (method != "POST" || path !in listOf("/leave", "/join", "/frame")) {
+        if (method != "POST" || path !in listOf("/challenge", "/join", "/status", "/media", "/leave")) {
             error(socket, 404, "Sayfa bulunamadı.")
             return
         }
         val origin = headers["origin"]
-        val localRequest = origin == url || ((origin == null || origin == "null") && headers["x-ekran-request"] == "1")
+        val localRequest = (origin == url || origin == null) && headers["x-ekran-request"] == "1" && headers["sec-fetch-site"] !in listOf("cross-site","same-site")
         if (!localRequest ||
             headers["content-type"]?.substringBefore(';')?.trim()?.lowercase(java.util.Locale.ROOT) != "application/json" ||
             headers.containsKey("transfer-encoding")) {
@@ -117,7 +113,7 @@ class LanServer(
             return
         }
         val size = headers["content-length"]?.toIntOrNull()
-        if (size == null || size !in 1..65_536) {
+        if (size == null || size !in 1..8192) {
             error(socket, 413, "Geçersiz istek boyutu.")
             return
         }
@@ -130,45 +126,23 @@ class LanServer(
         }
         val body = try { JSONObject(String(data, StandardCharsets.UTF_8)) }
         catch (_: Exception) { error(socket, 400, "Geçersiz JSON."); return }
-        if (path == "/leave") {
-            val id = body.optString("id")
-            if (id.length == 36) direct.leave(socket.inetAddress, id)
-            replyJson(socket, 200, JSONObject().put("ok", true))
-            return
-        }
-        if (path == "/frame") {
-            try {
-                val frame = direct.frame(socket.inetAddress, body.optString("id"), body.optLong("after", 0L))
-                if (frame == null) reply(socket, 204, "application/octet-stream", byteArrayOf())
-                else reply(socket, 200, "application/octet-stream", frame.bytes, "X-Frame-Sequence: ${frame.sequence}\r\n")
-            } catch (e: BridgeException) {
-                error(socket, e.code, e.message ?: "Bağlantı sona erdi.")
-            } catch (_: Exception) {
-                error(socket, 503, "Görüntü alınamadı.")
+        try {
+            val id=body.optString("id")
+            val packet=body.optString("packet")
+            if(path!="/challenge" && (id.length!=36||packet.length !in 40..5500))throw BridgeException(400,"Geçersiz oturum isteği.")
+            when(path){
+                "/challenge" -> replyJson(socket,200,direct.challenge(socket.inetAddress,body.optString("publicKey")))
+                "/join" -> replyJson(socket,200,direct.authenticate(socket.inetAddress,id,packet,pin))
+                "/status" -> reply(socket,200,"application/octet-stream",direct.status(socket.inetAddress,id,packet))
+                "/media" -> {
+                    val media=direct.packet(socket.inetAddress,id,packet)
+                    if(media==null)reply(socket,204,"application/octet-stream",byteArrayOf())
+                    else reply(socket,200,"application/octet-stream",media)
+                }
+                "/leave" -> {direct.leave(socket.inetAddress,id,packet);replyJson(socket,200,JSONObject().put("ok",true))}
             }
-            return
-        }
-        // Limit guessing globally so switching client IPs cannot bypass the limit.
-        val valid = MessageDigest.isEqual(pin.toByteArray(StandardCharsets.UTF_8),
-            body.optString("pin").toByteArray(StandardCharsets.UTF_8))
-        synchronized(rateLock) {
-            val now = System.nanoTime() / 1_000_000
-            if (now - windowStart >= 30_000) { windowStart = now; attempts = 0 }
-            if (attempts >= 5) {
-                error(socket, 429, "Çok fazla deneme. 30 saniye sonra tekrar deneyin.")
-                return
-            }
-            if (!valid) {
-                attempts++
-                error(socket, 401, "PIN yanlış.")
-                return
-            }
-        }
-        if (path == "/join") {
-            try { replyJson(socket, 200, direct.join(socket.inetAddress, body.optString("publicKey"))) }
-            catch (e: BridgeException) { error(socket, e.code, e.message ?: "Bağlantı kurulamadı.") }
-            return
-        }
+        }catch(e:BridgeException){error(socket,e.code,e.message?:"Bağlantı sona erdi.")}
+        catch(_:Exception){error(socket,503,"İstek işlenemedi.")}
     }
 
     private fun readLine(input: BufferedInputStream): String? {

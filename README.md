@@ -1,26 +1,25 @@
-# Ekran Köprüsü
-
-Android telefon ekranını aynı yerel Wi-Fi ağındaki bilgisayarın tarayıcısına yansıtan uygulama. Bilgisayara program kurulmaz, harici sunucu veya internet gerekmez.
+# Ekran Köprüsü 1.4
+Android telefon ekranını uyumlu bilgisayar tarayıcısına, aynı özel Wi-Fi ağı üzerinden aktarır. Bulut veya harici bir sunucu kullanılmaz.
 
 ## Kullanım
-1. Telefon ile bilgisayarı aynı güvenilir Wi-Fi ağına bağlayın (misafir ağı veya istemci yalıtımı kullanmayın).
-2. Uygulamada Ekran Paylaşımını Başlat düğmesine basın ve Android’in zorunlu ekran yakalama iznini verin. Uygulamada ek kalite veya bildirim izin menüsü yoktur.
-3. Bilgisayarın güncel Chrome, Edge veya Firefox tarayıcısında telefonda o oturum için gösterilen yeni HTTP adresini açın (sayfa başlığında v1.3 görünmelidir), telefondaki 8 haneli oturum PIN'ini yazıp **Bağlan** düğmesine basın.
-4. Bitirdiğinizde telefondan paylaşımı durdurun. Android’in ekran paylaşımı göstergesi üzerinden de durdurabilirsiniz.
+1. Telefonu ve bilgisayarı aynı güvenilir özel Wi-Fi ağına bağlayın (misafir, işyeri ortak ağı veya açık Wi-Fi kullanmayın).
+2. Ekran Paylaşımını Başlat düğmesine basın. Android'in ekran paylaşımı onayı zorunludur. Android 10+ cihazlarda dahili medya sesi için ses izni istenir; izin verilmezse görüntüyle devam edilir.
+3. Telefonun oturuma özel adresini Chrome/Edge'de açın; 8 haneli PIN'i girin. Tarayıcıda gösterilen doğrulama kodunu telefondaki kodla karşılaştırıp telefonda bağlantıya izin verin. Tek bilgisayar bağlanabilir.
+4. Tarayıcı otomatik sesi engellerse Sesi Aç düğmesine basın. Bitince telefonda paylaşımı durdurun.
 
-## Özellikler ve sınırlar
-- Android 8 ve üzeri için tasarlanmıştır; yeni Android sürümlerinde MediaProjection izni ve görünür ön plan hizmeti kullanılır.
-- Varsayılan 1080p: görüntünün kısa kenarı, cihazın gerçek çözünürlüğünü aşmadan en fazla 1080 piksel; geniş ekran oranlarında uzun kenar 3200 piksel ile sınırlıdır. Kalite seçimi yoktur.
-- En fazla üç görüntüleyici, bağlı cihaz sayısı, yön değişikliğine uyum ve tarayıcıda tam ekran.
-- Sürüm 1.3, Android MediaProjection ve ImageReader ile doğrudan ekran görüntüsü yakalar; WebRTC bağımlılığı kaldırılmıştır. Görüntüler P-256 ECDH, HKDF-SHA256 ve AES-256-GCM ile şifreli aktarılır. Yerel HTTP sinyalleşmesi kimlik doğrulamalı TLS değildir. Sinyalleşme HTTP'dir; güvenilmeyen/ortak ağlarda kullanmayın. PIN, ağdaki aktif araya girme saldırılarına karşı TLS yerine geçmez.
-- PIN tarayıcıda görünür, yalnızca mevcut oturumda geçerlidir, hatalı denemeler sınırlıdır, yerel sunucu Wi-Fi IPv4 adresine bağlanır. Her başlatmada yeni port ve PIN üretilir. STUN/TURN veya bulut hizmeti kullanılmaz.
-- Mikrofon ve ses aktarılmaz, uzaktan kontrol yoktur. Ekran görüntüsü depolanmaz. Android korumalı içerikleri gizleyebilir.
-- Android ekran paylaşımını veya Wi-Fi bağlantısını sonlandırırsa yeniden izin verilmesi gerekir.
+## Yayın
+- Android MediaCodec yüzey tabanlı H.264 AVC, nominal 30 fps, cihazın desteklediği çözünürlüğe kadar 1080p kısa kenar; gerektiğinde donanım sınırlarına göre çözünürlük düşürülür. Yaklaşık 2–9 Mbps hedef video bit hızı.
+- Android 10+ AudioPlaybackCapture, yalnızca izin veren medya ve oyun sesleri, 48 kHz stereo AAC-LC hedef 160 kbps. Mikrofon, telefon konuşmaları, korumalı/izin vermeyen içerikler aktarılmaz.
+- FMP4 / MediaSource, sınırlı RAM tamponları; dikey/yatay yön değişiminde yeni kodlayıcı ve yayın başlatılır. Ağ, cihaz ve tarayıcıya bağlı gecikme, kesinti veya ses kayması olabilir. Android 8–9 görüntüyle sınırlıdır.
+- Ses/video dosyası yazılmaz, uzaktan kontrol, erişilebilirlik hizmeti, kamera, SMS, kişi, konum veya dosya erişimi yoktur.
 
-## Derleme
-Önce `cd browser && npm install && npm test && npm run build && cd ..` (Node.js 22). JDK 17, Android SDK 35 ve Gradle 8.9 ile `gradle :app:assembleDebug`. GitHub Actions derlemesindeki **Ekran-Koprusu** artefaktı `Ekran-Koprusu.apk` dosyasını içerir. Bu APK test amaçlı debug imzasıyla üretilir.
+## Güvenlik sınırları
+- Kullanıcı onaylı MediaProjection, özel Wi-Fi IPv4, yalnızca yerel alt ağ; ağ değişince aktarım durur. Uygulamayı kapatınca veya Android iptal edince yayın durur.
+- Tek doğrulanmış seyirci, geçici ECDH P-256/HKDF-SHA256/AES-GCM oturum anahtarı; ağda PIN açık metin gönderilmez. PIN saldırısı sınırlandırılır, doğrulama kodu telefon ve tarayıcı arasında karşılaştırılır, şifreli isteklerde tekrar önlenir.
+- **HTTP üzerinden yüklenen tarayıcı sayfası doğrulanmış HTTPS değildir.** Aktif ağ saldırganı sayfayı değiştirebilir. Bu nedenle yalnızca güvenilir, özel, yönetiminizdeki ağlarda kullanın. Dışarıdan erişim/port yönlendirme açmayın; asla güvenlik uyarılarını yok saymayın. Tam kimlik doğrulamalı TLS için güvenilen bir LAN sertifikası/dağıtımı gerekir.
+- Android Play Protect bağımsız inceleme yapar; yayın imzası bir Play Protect onayı değildir. Uyarı durumunda Google'ın resmi uygulama doğrulama itirazını kullanın.
 
-## Cihaz testi
-Gerçek telefonda ve aynı Wi-Fi ağındaki bir bilgisayarda ekran paylaşımı iznini, yanlış/doğru PIN'i, dikey/yatay yönü, varsayılan 1080p çözünürlüğü, arka planda paylaşımı, bağlantıyı kesmeyi ve Android sisteminin paylaşımı durdurmasını test edin.
+## Derleme ve imza
+Node 22, JDK 17, Android SDK 35 ve Gradle 8.9. CI gerçek Chrome'da örnek H.264/AAC oynatımını ve birim testlerini çalıştırır. GitHub Actions derlemesi unsigned release APK üretir; dağıtımdan önce geliştiricinin özel release anahtarıyla çevrimdışı imzalanır. İmzalama anahtarını veya parolasını Git'e eklemeyin. Aynı özel anahtarı sonraki güncellemelerde kullanın.
 
 Muhammed Yusuf OLGUN

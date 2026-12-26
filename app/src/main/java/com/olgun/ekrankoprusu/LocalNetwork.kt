@@ -29,7 +29,7 @@ data class LocalNetwork(val ip: Inet4Address, val prefix: Int) {
                 val link = cm.getLinkProperties(network) ?: continue
                 val ipv4 = link.linkAddresses.firstOrNull {
                     it.address is Inet4Address && !it.address.isLoopbackAddress &&
-                        !it.address.isLinkLocalAddress && it.prefixLength in 1..32
+                        !it.address.isLinkLocalAddress && it.address.isSiteLocalAddress && it.prefixLength in 8..32
                 } ?: continue
                 return LocalNetwork(ipv4.address as Inet4Address, ipv4.prefixLength)
             }
