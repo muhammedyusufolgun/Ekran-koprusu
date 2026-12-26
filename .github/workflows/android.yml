@@ -33,6 +33,7 @@ jobs:
           npm install --ignore-scripts --no-audit --no-fund
           npm test
           npm run build
+          node browser-real.test.mjs
       - name: Compile and test
         run: gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:lintDebug
       - name: Name APK
