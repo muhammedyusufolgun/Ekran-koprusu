@@ -1,16 +1,16 @@
-# Ekran Köprüsü 1.7
+# Ekran Köprüsü
 Android telefon ekranını uyumlu bilgisayar tarayıcısına, aynı özel Wi-Fi ağı üzerinden aktarır. Bulut veya harici bir sunucu kullanılmaz.
 
 ## Kullanım
 1. Telefonu ve bilgisayarı aynı güvenilir özel Wi-Fi ağına bağlayın (misafir, işyeri ortak ağı veya açık Wi-Fi kullanmayın).
-2. Ekran Paylaşımını Başlat düğmesine basın. Android'in ekran paylaşımı onayı zorunludur. Android 14+ için tüm ekran seçeneği istenir; üreticinin sistem penceresinde seçim ve onay yine gösterilebilir. Android 10+ cihazlarda dahili medya sesi için ses izni istenir; izin verilmezse görüntüyle devam edilir.
+2. Ekran Paylaşımını Başlat düğmesine basın. Android'in ekran paylaşımı onayı zorunludur. Android 14+ için tüm ekran seçeneği istenir; üreticinin sistem penceresinde seçim ve onay yine gösterilebilir. Android 10+ cihazlarda dahili medya sesi için ilk paylaşımda bir kez ses izni istenir; izin verilmezse görüntüyle devam edilir. Ses izni Android uygulama ayarlarından değiştirilebilir. Her yeni MediaProjection oturumu sistem onayı gerektirir; aktif oturumda yeniden bağlantıda onay gerekmez.
 3. Telefonun oturuma özel adresini Chrome/Edge'de açın; 8 haneli PIN'i girin. Bağlan düğmesine basın; doğru PIN mevcut ekran paylaşımı oturumu için bilgisayarı doğrudan yetkilendirir. İkinci telefon onayı yoktur. Tek bilgisayar bağlanabilir.
 4. Tarayıcı otomatik sesi engellerse Sesi Aç düğmesine basın. Tarayıcıdan bağlantıyı kesmek Android paylaşım oturumunu sonlandırmaz; aynı adreste ve PIN ile 5 dakika içinde yeniden bağlanabilirsiniz. Eski bağlantı beklenmedik biçimde koparsa yetkisi 15 saniye içinde sona erer. Bilgisayarda Bağlan düğmesi kısa süre boyunca önceki bağlantının kapanmasını bekler. Bitince telefonda paylaşımı durdurun.
 
 ## Yayın
-- Android MediaCodec yüzey tabanlı H.264 AVC, nominal 30 fps, cihazın desteklediği çözünürlüğe kadar 1080p kısa kenar; gerektiğinde donanım sınırlarına göre çözünürlük düşürülür. Yaklaşık 2–9 Mbps hedef video bit hızı.
+- Android MediaCodec yüzey tabanlı H.264 AVC, nominal 30 fps, cihazın desteklediği çözünürlüğe kadar 1080p kısa kenar; gerektiğinde donanım sınırlarına göre çözünürlük düşürülür. Yaklaşık 2–9 Mbps hedef video bit hızı. Desteklenen donanımda 0,5 saniye anahtar kare aralığı ve düşük gecikmeli kodlayıcı ayarı, uyumsuz donanımda aynı çözünürlükte 1 saniye alternatif profil.
 - Android 10+ AudioPlaybackCapture, yalnızca izin veren medya ve oyun sesleri, 48 kHz stereo AAC-LC hedef 160 kbps. Mikrofon, telefon konuşmaları, korumalı/izin vermeyen içerikler aktarılmaz.
-- FMP4 / MediaSource, sınırlı RAM tamponları; dikey/yatay yön değişiminde yeni kodlayıcı ve yayın başlatılır. Ağ, cihaz ve tarayıcıya bağlı gecikme, kesinti veya ses kayması olabilir. Android 8–9 görüntüyle sınırlıdır.
+- FMP4 / MediaSource, ses ve video tek şifreli paket isteğinde, daha kısa ses parçaları ve sınırlı RAM tamponları. Oynatıcı tamponu ve canlı yayın uzaklığını izler, gecikme biriktiğinde yakın güncel anahtar kareden yeniden başlar. Dahili ses geçici olarak durursa görüntü devam eder ve senkronize ses döndüğünde sesli yayına geçilir; dikey/yatay yön değişiminde yeni kodlayıcı ve yayın başlatılır. Ağ, cihaz ve tarayıcıya bağlı gecikme, kesinti veya ses kayması olabilir. Android 8–9 görüntüyle sınırlıdır.
 - Ses/video dosyası yazılmaz, uzaktan kontrol, erişilebilirlik hizmeti, kamera, SMS, kişi, konum veya dosya erişimi yoktur.
 
 ## Güvenlik sınırları

@@ -1,6 +1,6 @@
-Ekran Köprüsü 1.7 — imzalı yayın APK'sı
-Kaynak commit: 35a10315557ce3d1a38b35601b63d4a196073669
-Kaynak GitHub Actions run: 51997983419
+Ekran Köprüsü 1.8 — imzalı yayın APK'sı
+Kaynak commit: 84b542ea96bc3d2af94238380a58b7e3e0b8f23e
+Kaynak GitHub Actions run: 52000108824
 Geliştirici: Muhammed Yusuf OLGUN
 Yayın sertifikası SHA-256: 23333e6fb94065bee494155077bf1ef02bf08006408c319ae0c0e65325a1773d
 Bu dalda yalnız halka açık imzalı APK bulunur, özel imzalama anahtarı bulunmaz.

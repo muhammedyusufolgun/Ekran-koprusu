@@ -4,14 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Cache-Control" content="no-cache">
-<title>Ekran Köprüsü 1.7</title>
+<title>Ekran Köprüsü</title>
 <style>
 *{box-sizing:border-box}
 :root{font-family:Segoe UI,Arial,sans-serif;color:#1e293b;background:#f8fafc;color-scheme:light}
 body{margin:0;min-height:100vh;display:flex;flex-direction:column}
 header{padding:12px 24px;background:#fff;border-bottom:1px solid #dbe4ed;display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
 h1{font-size:20px;color:#075985;margin:0}
-.version{font-size:12px;color:#64748b;font-weight:400;margin-left:8px}
 #status{font-size:14px;color:#475569;line-height:1.5}
 #status[data-error="true"]{color:#b91c1c;font-weight:600}
 main{width:min(1190px,100%);margin:auto;padding:22px;display:grid;gap:14px;flex:1;align-content:start}
@@ -38,7 +37,7 @@ footer{text-align:center;color:#a3a3a3;font-size:12px;padding:8px 12px 14px}
 </style>
 </head>
 <body>
-<header><h1>Ekran Köprüsü <span class="version">v1.7</span></h1><span id="status" role="status" aria-live="polite">PIN girin ve Bağlan'a basın.</span></header>
+<header><h1>Ekran Köprüsü</h1><span id="status" role="status" aria-live="polite">PIN girin ve Bağlan'a basın.</span></header>
 <main>
   <form class="panel" id="connectForm" autocomplete="off" novalidate>
     <label for="pin">Telefondaki 8 haneli PIN
@@ -69,7 +68,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const enc=new TextEncoder(),dec=new TextDecoder();
 function b64(bytes){let str='';for(let i=0;i<bytes.length;i++)str+=String.fromCharCode(bytes[i]);return btoa(str)}
 function unb64(s){return Uint8Array.from(atob(s),c=>c.charCodeAt(0))}
-function message(s,error=false){status.textContent=s;status.dataset.error=String(error)}
+function message(s,error=false){if(status.textContent!==s)status.textContent=s;if(status.dataset.error!==String(error))status.dataset.error=String(error)}
 function buttons(){
  el('connect').disabled=busy;
  el('connect').textContent=busy&&!connected?'Bağlanıyor…':'Bağlan';
@@ -89,7 +88,7 @@ async function post(path,body,signal,timeout=8000){
   const r=await fetch(path,{method:'POST',headers,body:JSON.stringify(body),cache:'no-store',signal:c.signal,referrerPolicy:'same-origin',keepalive:path==='/leave'});
   if(!r.ok){let msg='Telefon isteği reddetti ('+r.status+').';try{msg=(await r.json()).error||msg}catch(_){}throw Object.assign(Error(msg),{httpStatus:r.status});}
   if(r.status===204)return null;
-  return path==='/status'||path==='/media'?new Uint8Array(await r.arrayBuffer()):await r.json();
+  return path==='/status'||path==='/media'||path==='/batch'?new Uint8Array(await r.arrayBuffer()):await r.json();
  }finally{clearTimeout(timer);signal?.removeEventListener('abort',abort)}
 }
 function command(s,action,extra={}){
@@ -110,9 +109,30 @@ function mediaPacket(data){
  if(!Number.isSafeInteger(epoch)||!Number.isSafeInteger(sequence))throw Error('Geçersiz medya sırası');
  return {epoch,sequence,codec:dec.decode(data.subarray(18,18+n)),bytes:data.subarray(18+n)};
 }
+function batchPacket(data){
+ if(!data)return null;
+ if(data.length<10||data.length>5600000)throw Error('Geçersiz medya paketi');
+ const v=new DataView(data.buffer,data.byteOffset,data.byteLength),epoch=Number(v.getBigUint64(0)),flags=v.getUint8(8),count=v.getUint8(9);
+ if(!Number.isSafeInteger(epoch)||flags>3||count>10)throw Error('Geçersiz medya paketi');
+ const parts=[];let pos=10;
+ for(let i=0;i<count;i++){
+  if(pos+13>data.length)throw Error('Eksik medya paketi');
+  const track=v.getUint8(pos),seq=Number(v.getBigUint64(pos+1)),len=v.getUint32(pos+9);pos+=13;
+  if(track>1||!Number.isSafeInteger(seq)||seq<1||len<1||pos+len>data.length)throw Error('Geçersiz medya parçası');
+  parts.push({name:track===0?'video':'audio',seq,bytes:data.subarray(pos,pos+len)});pos+=len;
+ }
+ if(pos!==data.length)throw Error('Geçersiz medya uzunluğu');
+ return {epoch,audio:!!(flags&2),restart:!!(flags&1),parts};
+}
+function joinBytes(parts){
+ if(parts.length===1)return parts[0].bytes;
+ const result=new Uint8Array(parts.reduce((n,p)=>n+p.bytes.length,0));let off=0;
+ for(const p of parts){result.set(p.bytes,off);off+=p.bytes.length}
+ return result;
+}
 function closePlayer(){
  const p=player;player=null;
- video.pause();video.removeAttribute('src');video.load();
+ video.pause();video.playbackRate=1;video.removeAttribute('src');video.load();
  if(p?.url)URL.revokeObjectURL(p.url);
 }
 function reset(msg='Bağlantı kesildi. Telefon paylaşımı açıksa aynı PIN ile tekrar bağlanabilirsiniz.',err=false){
@@ -145,36 +165,47 @@ async function makePlayer(s,info,signal){
  const audioMime=audioInit?'audio/mp4; codecs="'+audioInit.codec+'"':'';
  if(!MediaSource.isTypeSupported(mime)||audioMime&&!MediaSource.isTypeSupported(audioMime))throw Error('Tarayıcı H.264/AAC yayın biçimini desteklemiyor.');
  const source=new MediaSource(),url=URL.createObjectURL(source);
- const p={source,url,epoch:info.generation,audio:!!audioInit,tracks:[]};player=p;
+ const p={source,url,epoch:info.generation,audio:!!audioInit,tracks:[],playPending:false,started:false};player=p;
  video.muted=!wantSound;video.src=url;video.hidden=false;
  await once(source,'sourceopen',signal);
  // Create both SourceBuffers before either initialization segment is appended:
  // Chromium fixes the track layout at the first initialization segment.
  const v=source.addSourceBuffer(mime);
  const a=audioInit?source.addSourceBuffer(audioMime):null;
- await append(v,init.bytes,signal);p.tracks.push({name:'video',buffer:v,after:0});
- if(a){await append(a,audioInit.bytes,signal);p.tracks.push({name:'audio',buffer:a,after:0})}
+ await Promise.all([append(v,init.bytes,signal),...(a?[append(a,audioInit.bytes,signal)]:[])]);
+ p.tracks.push({name:'video',buffer:v,after:0});
+ if(a)p.tracks.push({name:'audio',buffer:a,after:0});
  return p;
+}
+function requestPlay(p){
+ // A play() promise can wait for more media. Do not block the network loop on it.
+ if(p.playPending||player!==p)return;
+ p.playPending=true;
+ video.play().catch(()=>{
+  if(player===p){video.muted=true;return video.play().catch(()=>{})}
+ }).finally(()=>{p.playPending=false;if(player===p)buttons()});
 }
 async function maintain(p,signal){
  const ranges=video.buffered;
  if(!ranges.length)return;
  const start=ranges.start(ranges.length-1),end=ranges.end(ranges.length-1);
- if(end-start<.35)return;
- if(!connected||video.currentTime<start||end-video.currentTime>4||video.currentTime>end+.1){
-  video.currentTime=Math.max(start,end-1.1);
- }
- if(!connected){
-  connected=true;video.hidden=false;
-  try{await video.play()}catch(_){video.muted=true;await video.play().catch(()=>{});}
-  buttons();
- }else if(video.paused&&!video.ended){await video.play().catch(()=>{})}
- for(const t of p.tracks){
+ if(end-start<.45)return;
+ const lag=end-video.currentTime;
+ if(!p.started||video.currentTime<start-.08||lag>2.5||video.currentTime>end+.08){
+  video.currentTime=Math.max(start+.02,end-.85);video.playbackRate=1;
+ }else if(lag>1.35)video.playbackRate=1.05;
+ else if(lag<.30)video.playbackRate=.97;
+ else video.playbackRate=1;
+ if(!p.started){
+  p.started=true;connected=true;video.hidden=false;buttons();requestPlay(p);
+ }else if(video.paused&&!video.ended)requestPlay(p);
+ await Promise.all(p.tracks.map(async t=>{
   const b=t.buffer;
-  if(b.buffered.length&&video.currentTime-b.buffered.start(0)>12&&!b.updating){
-   b.remove(0,Math.max(0,video.currentTime-5));await once(b,'updateend',signal);
+  if(b.buffered.length&&video.currentTime-b.buffered.start(0)>8&&!b.updating){
+   const cutoff=Math.max(0,video.currentTime-3);
+   if(cutoff>b.buffered.start(0)){b.remove(0,cutoff);await once(b,'updateend',signal)}
   }
- }
+ }));
 }
 async function connect(e){
  e.preventDefault();if(busy)return;
@@ -193,7 +224,7 @@ async function connect(e){
     message('Önceki bağlantının kapanması bekleniyor…');await sleep(1000)}
   }
   if(g!==generation||signal.aborted||!c)return;
-  if(c.version!=='1.7')throw Error('Telefon ve tarayıcı sürümleri farklı.');
+  if(c.protocol!==2)throw Error('Tarayıcı sayfasını yenileyip yeniden bağlanın.');
   const key=BridgeCrypto.derive(keys.secret,unb64(c.publicKey),unb64(c.salt));keys.secret.fill(0);keys=null;
   const prefix=crypto.getRandomValues(new Uint8Array(4));prefix[0]|=128;
   const s={id:c.id,key,prefix,counter:0n};session=s;
@@ -213,23 +244,27 @@ async function connect(e){
      connected=false;buttons();message('Canlı yayın hazırlanıyor…');
      if(!await makePlayer(s,info,signal)){info=null;await sleep(100);continue}
     }
-    const p=player;let received=false,restart=false;
-    for(const track of p.tracks){
-     const packet=mediaPacket(await secure(s,'media',{track:track.name,generation:p.epoch,after:track.after},signal));
-     if(g!==generation)return;
-     if(!packet)continue;
-     if(packet.epoch!==p.epoch||packet.sequence===0){info=null;restart=true;break}
-     if(packet.sequence<=track.after)throw Error('Medya sırası geçersiz');
-     await append(track.buffer,packet.bytes,signal);track.after=packet.sequence;received=true;
+    const p=player;
+    const batch=batchPacket(await secure(s,'batch',{generation:p.epoch,videoAfter:p.tracks[0].after,audioAfter:p.tracks[1]?.after??0,audio:p.audio},signal));
+    if(g!==generation)return;
+    if(batch&&(batch.restart||batch.epoch!==p.epoch||batch.audio!==p.audio)){closePlayer();connected=false;info=null;continue}
+    if(batch?.parts.length){
+     // One network request and one authenticated envelope carry both tracks.
+     await Promise.all(p.tracks.map(async t=>{
+      const parts=batch.parts.filter(x=>x.name===t.name);
+      if(!parts.length)return;
+      let previous=t.after;
+      for(const part of parts){if(part.seq<=previous)throw Error('Medya sırası geçersiz');previous=part.seq}
+      await append(t.buffer,joinBytes(parts),signal);t.after=previous;
+     }));
     }
-    if(restart){closePlayer();continue}
     await maintain(p,signal);
-    if(connected)message(p.audio?'Canlı görüntü ve dahili ses':'Canlı görüntü • Ses izni yok veya kaynak izin vermiyor');
-    failures=0;await sleep(received?15:100);
+    if(connected)message(p.audio?'Canlı görüntü ve dahili ses':'Canlı görüntü • Dahili ses kullanılamıyor');
+    failures=0;if(!batch?.parts.length)await sleep(60);
    }catch(err){
     if(signal.aborted||g!==generation)return;
     if(err.httpStatus||++failures>=5)throw err;
-    message('Bağlantı yeniden deneniyor…');closePlayer();info=null;await sleep(350);
+    message('Bağlantı yeniden deneniyor…');closePlayer();connected=false;buttons();info=null;await sleep(250);
    }
   }
  }catch(err){if(g===generation)reset('Bağlantı: '+(err.message||'Bağlantı kurulamadı.'),true)}
