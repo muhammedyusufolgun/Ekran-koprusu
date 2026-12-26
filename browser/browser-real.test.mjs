@@ -69,7 +69,7 @@ const server=http.createServer(async(req,res)=>{
  }catch(e){console.error('Mock backend',e);json(res,500,{error:'Backend test failed'});}
 });
 server.listen(0,'0.0.0.0');await once(server,'listening');
-const ip=Object.values(os.networkInterfaces()).flat().find(x=>x.family==='IPv4'&&!x.internal)?.address||'127.0.0.1';
+let ip='127.0.0.1';try{ip=Object.values(os.networkInterfaces()).flat().find(x=>x.family==='IPv4'&&!x.internal)?.address||ip}catch(_){}
 const url='http://'+ip+':'+server.address().port+'/';
 const chromeBin=process.env.CHROME_BIN||['google-chrome','google-chrome-stable','chromium','chromium-browser'].map(name=>spawnSync('which',[name],{encoding:'utf8'}).stdout?.trim()).find(Boolean);
 assert(chromeBin,'Chrome binary is required');
