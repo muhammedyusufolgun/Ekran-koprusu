@@ -99,7 +99,7 @@ class MainActivity : Activity() {
             setPadding(0, dp(6), 0, dp(10))
         }
         card.addView(address)
-        card.addView(text("Oturum PIN'i • v1.6", 13f, faint).apply { gravity = Gravity.CENTER })
+        card.addView(text("Oturum PIN'i • v1.7", 13f, faint).apply { gravity = Gravity.CENTER })
         pin = text("—", 28f, ink, true).apply {
             gravity = Gravity.CENTER
             letterSpacing = .08f
@@ -128,7 +128,7 @@ class MainActivity : Activity() {
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         }
         content.addView(status, LinearLayout.LayoutParams(-1, -2))
-        content.addView(text("PIN’i yalnızca bağlanmasını istediğiniz bilgisayarda kullanın. Güvenilir özel Wi-Fi ağı kullanın.", 12f, faint).apply {
+        content.addView(text("PIN’i yalnız güvendiğiniz bilgisayarda kullanın. Bağlantı kesilirse 5 dakika içinde aynı PIN ile tekrar bağlanın. Paylaşımı bitirmek için Durdur’a basın.", 12f, faint).apply {
             gravity = Gravity.CENTER
             setPadding(0, dp(7), 0, 0)
         })

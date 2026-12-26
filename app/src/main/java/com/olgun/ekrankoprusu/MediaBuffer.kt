@@ -45,5 +45,9 @@ internal class MediaBuffer {
         val p=eligible.firstOrNull {it.seq>after}?:return null
         return Packet(generation,p.seq,track.format.codec,p.bytes)
     }
+    /** Remove stored fragments when a viewer leaves or a new one joins. Keep init segments/codecs. */
+    @Synchronized fun clearParts(){
+        for(track in listOfNotNull(video,audio)){track.parts.clear();track.bytes=0}
+    }
     @Synchronized fun disable(){closed=true;video=null;audio=null}
 }

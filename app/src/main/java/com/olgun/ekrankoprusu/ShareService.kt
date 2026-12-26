@@ -39,6 +39,7 @@ class ShareService : Service() {
     @Volatile private var stopping = false
     private var started = false
     private var initialNetwork: LocalNetwork? = null
+    private var lastNotification = ""
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -102,9 +103,8 @@ class ShareService : Service() {
                 main.post {
                     if (!stopping) {
                         state = ShareState(running = true, url = localServer.url, pin = pin,
-                            message = "Tarayıcı bağlantısı bekleniyor")
-                        runCatching { getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID,
-                            notification("Bilgisayar tarayıcısında ${localServer.url}")) }
+                            message = "Paylaşım açık • PIN ile bağlantı bekleniyor (5 dk)")
+                        notifyState("Paylaşım açık • PIN ile bağlantı bekleniyor")
                     }
                 }
                 worker.scheduleWithFixedDelay({ tick() }, 1, 1, TimeUnit.SECONDS)
@@ -129,13 +129,19 @@ class ShareService : Service() {
                 val screen = screenSize()
                 capture.resize(screen.first, screen.second)
             }
-            direct?.prune()
+            if (direct?.idleExpired() == true) {
+                main.post { requestStop("5 dakika bağlantı olmadığından paylaşım güvenlik için durduruldu.") }
+                return
+            }
+            val authorized = direct?.hasAuthenticatedViewer() == true
             val count = direct?.viewerCount() ?: 0
             val ready = direct?.hasFrame() == true
             main.post {
                 if (!stopping && state.running) {
                     val audio=if(direct?.media?.hasAudio()==true) " • Dahili ses" else " • Ses kapalı/izin yok"
-                    state = state.copy(viewers = count, message = if (count > 0) "Canlı yayın$audio" else if (ready) "Tarayıcı bağlantısı bekleniyor$audio" else "Telefon ekranı hazırlanıyor…")
+                    val message = if (count > 0) "Canlı yayın$audio" else if (authorized) "Bilgisayar doğrulandı • Canlı yayın hazırlanıyor…" else if (ready) "Paylaşım açık • PIN ile yeniden bağlanabilirsiniz (5 dk)" else "Telefon ekranı hazırlanıyor…"
+                    state = state.copy(viewers = count, message = message)
+                    notifyState(if (authorized) "Bilgisayara ekran paylaşımı etkin" else "Paylaşım açık • Bağlantı bekleniyor (5 dk)")
                 }
             }
         } catch (e: Exception) {
@@ -154,6 +160,12 @@ class ShareService : Service() {
         val metrics = DisplayMetrics()
         getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY)?.getRealMetrics(metrics)
         return metrics.widthPixels.coerceAtLeast(2) to metrics.heightPixels.coerceAtLeast(2)
+    }
+
+    private fun notifyState(message:String) {
+        if(lastNotification==message)return
+        lastNotification=message
+        runCatching {getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID,notification(message))}
     }
 
     private fun notification(message: String): Notification {
