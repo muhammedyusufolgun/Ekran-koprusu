@@ -27,7 +27,7 @@ const server=http.createServer(async(req,res)=>{
    const salt=crypto.randomBytes(32),id=crypto.randomUUID();
    const key=Buffer.from(crypto.hkdfSync('sha256',shared,salt,'EkranKoprusu/frame/v1',32));
    sessions.set(id,key);
-   send(res,200,JSON.stringify({id,version:'1.2',publicKey:publicKey.toString('base64'),salt:salt.toString('base64')}),{'Content-Type':'application/json'});
+   send(res,200,JSON.stringify({id,version:'1.3',publicKey:publicKey.toString('base64'),salt:salt.toString('base64')}),{'Content-Type':'application/json'});
   }else if(req.url==='/frame'){
    const key=sessions.get(body.id);
    if(!key){send(res,401,JSON.stringify({error:'Oturum sona erdi.'}),{'Content-Type':'application/json'});return;}

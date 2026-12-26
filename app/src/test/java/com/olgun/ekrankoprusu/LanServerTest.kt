@@ -51,7 +51,7 @@ class LanServerTest {
         val frames=DirectFrames()
         val jpeg=Base64.getDecoder().decode("/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAARCAAIAAgDASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwDEooor7E+BP//Z")
         val lan=LocalNetwork(InetAddress.getByName("127.0.0.1") as Inet4Address,32)
-        LanServer(lan,"01234567","<html>v1.2</html>".toByteArray(),frames).use { server ->
+        LanServer(lan,"01234567","<html>v1.3</html>".toByteArray(),frames).use { server ->
             server.start()
             assertEquals(200,request(server.url,"/?v=1.2").code)
             val pair=KeyPairGenerator.getInstance("EC").apply{
@@ -64,7 +64,7 @@ class LanServerTest {
             val join=connect("01234567")
             assertEquals(200,join.code)
             val info=JSONObject(String(join.data,Charsets.UTF_8))
-            assertEquals("1.2",info.getString("version"))
+            assertEquals("1.3",info.getString("version"))
             val id=info.getString("id")
             val keyBytes=Base64.getDecoder().decode(info.getString("publicKey"))
             val remote=KeyFactory.getInstance("EC").generatePublic(ECPublicKeySpec(

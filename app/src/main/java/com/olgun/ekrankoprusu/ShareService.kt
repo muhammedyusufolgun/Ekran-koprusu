@@ -27,7 +27,6 @@ data class ShareState(
     val url: String = "",
     val pin: String = "",
     val viewers: Int = 0,
-    val quality: Int = 720,
     val message: String = ""
 )
 
@@ -40,7 +39,6 @@ class ShareService : Service() {
     @Volatile private var stopping = false
     private var started = false
     private var initialNetwork: LocalNetwork? = null
-    private var selectedQuality = 720
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -56,9 +54,8 @@ class ShareService : Service() {
             intent.getParcelableExtra(EXTRA_PROJECTION, Intent::class.java)
         else intent.getParcelableExtra<Intent>(EXTRA_PROJECTION)
         if (permission == null) { state = ShareState(message = "Ekran paylaşımı izni yok."); stopSelf(); return START_NOT_STICKY }
-        selectedQuality = intent.getIntExtra(EXTRA_QUALITY, 720).let { if (it in listOf(480, 720, 1080)) it else 720 }
         started = true
-        state = ShareState(running = true, quality = selectedQuality, message = "Paylaşım hazırlanıyor…")
+        state = ShareState(running = true, message = "Paylaşım hazırlanıyor…")
         try {
             val nm = getSystemService(NotificationManager::class.java)
             nm.createNotificationChannel(NotificationChannel(CHANNEL, "Ekran paylaşımı", NotificationManager.IMPORTANCE_LOW))
@@ -79,7 +76,7 @@ class ShareService : Service() {
                 val pin = String.format(Locale.US, "%08d", SecureRandom().nextInt(100_000_000))
                 val frames = DirectFrames()
                 direct = frames
-                val capture = NativeCapture(this, permission, selectedQuality, frames,
+                val capture = NativeCapture(this, permission, frames,
                     onStopped = { main.post { requestStop("Android ekran paylaşımını sonlandırdı.") } },
                     onResize = { width, height ->
                         if (!stopping) runCatching {
@@ -104,7 +101,7 @@ class ShareService : Service() {
                 localServer.start()
                 main.post {
                     if (!stopping) {
-                        state = ShareState(running = true, url = localServer.url, pin = pin, quality = selectedQuality,
+                        state = ShareState(running = true, url = localServer.url, pin = pin,
                             message = "Tarayıcı bağlantısı bekleniyor")
                         runCatching { getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID,
                             notification("Bilgisayar tarayıcısında ${localServer.url}")) }
@@ -178,7 +175,7 @@ class ShareService : Service() {
     private fun requestStop(message: String) {
         if (stopping) return
         stopping = true
-        state = ShareState(running = true, stopping = true, quality = selectedQuality, message = "Paylaşım durduruluyor…")
+        state = ShareState(running = true, stopping = true, message = "Paylaşım durduruluyor…")
         direct?.disable()
         server?.close()
         runCatching {
@@ -187,13 +184,13 @@ class ShareService : Service() {
                 engine?.close(); engine = null
                 direct?.close(); direct = null
                 main.post {
-                    state = ShareState(quality = selectedQuality, message = message)
+                    state = ShareState(message = message)
                     stopForeground(STOP_FOREGROUND_REMOVE)
                     stopSelf()
                 }
             }
         }.onFailure {
-            state = ShareState(quality = selectedQuality, message = message)
+            state = ShareState(message = message)
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
         }
@@ -210,7 +207,6 @@ class ShareService : Service() {
         const val ACTION_START = "com.olgun.ekrankoprusu.START"
         const val ACTION_STOP = "com.olgun.ekrankoprusu.STOP"
         const val EXTRA_PROJECTION = "projection"
-        const val EXTRA_QUALITY = "quality"
         private const val CHANNEL = "screen_share"
         private const val NOTIFICATION_ID = 8
         private const val TAG = "EkranKoprusu"

@@ -17,7 +17,7 @@ Image:class{set src(value){queueMicrotask(()=>this.onload?.());}},BridgeCrypto:{
 generate(){return {secret:new Uint8Array(32),publicKey:new Uint8Array(65)}},derive(){return new Uint8Array(32)},decrypt(){return new Uint8Array([255,216,255,217])}},
 fetch:async(path,options)=>{
  assert.equal(options.headers['X-Ekran-Request'],'1');
- if(path==='/join'){joins++;assert.equal(JSON.parse(options.body).pin,'01234567');return {ok:true,status:200,json:async()=>({id:'test-session',version:'1.2',publicKey:btoa('hello'),salt:btoa('salt')})};}
+ if(path==='/join'){joins++;assert.equal(JSON.parse(options.body).pin,'01234567');return {ok:true,status:200,json:async()=>({id:'test-session',version:'1.3',publicKey:btoa('hello'),salt:btoa('salt')})};}
  if(path==='/frame'){frames++;if(frames===1)return {ok:true,status:204};return {ok:true,status:200,headers:{get:()=>String(frames)},arrayBuffer:async()=>new ArrayBuffer(29)};}
  if(path==='/leave'){leaves++;return {ok:true,status:200};}
  throw Error('unexpected '+path);

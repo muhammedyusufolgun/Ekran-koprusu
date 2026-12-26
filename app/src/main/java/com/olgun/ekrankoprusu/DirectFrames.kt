@@ -35,7 +35,7 @@ class DirectFrames : AutoCloseable {
         return JSONObject().put("id", id)
             .put("publicKey", Base64.getEncoder().encodeToString(crypto.publicKey))
             .put("salt", Base64.getEncoder().encodeToString(crypto.salt))
-            .put("captureReady", hasFrame()).put("version", "1.2")
+            .put("captureReady", hasFrame()).put("version", "1.3")
     }
     fun frame(address: InetAddress, id: String, after: Long): Frame? {
         val crypto: FrameCrypto

@@ -17,14 +17,11 @@ import android.os.SystemClock
 import android.util.Log
 import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
-import kotlin.math.min
-import kotlin.math.roundToInt
 
 /** One MediaProjection / VirtualDisplay per consent. Native RGBA images, no WebRTC or codec setup. */
 class NativeCapture(
     private val context: Context,
     private val permission: Intent,
-    private val quality: Int,
     private val frames: DirectFrames,
     private val onStopped: () -> Unit,
     private val onResize: (Int, Int) -> Unit,
@@ -56,7 +53,7 @@ class NativeCapture(
             ?: error("MediaProjection izni kullanılamadı.")
         projection = session
         session.registerCallback(callback, handler)
-        val size = scaledSize(width, height)
+        val size = CaptureSizing.size(width, height)
         val imageReader = createReader(size.first, size.second)
         reader = imageReader
         val virtualDisplay = session.createVirtualDisplay(
@@ -67,13 +64,6 @@ class NativeCapture(
         dimensions = size
     }
 
-    private fun scaledSize(width: Int, height: Int): Pair<Int, Int> {
-        val w = width.coerceAtLeast(2)
-        val h = height.coerceAtLeast(2)
-        val scale = min(1.0, min(quality.toDouble() / min(w,h), 1920.0 / maxOf(w,h)))
-        return (w * scale).roundToInt().coerceAtLeast(2) to (h * scale).roundToInt().coerceAtLeast(2)
-    }
-
     private fun createReader(width: Int, height: Int): ImageReader =
         ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 3).apply {
             setOnImageAvailableListener({ incoming -> consume(incoming) }, handler)
@@ -82,7 +72,7 @@ class NativeCapture(
     // Android 14+ permits only one createVirtualDisplay per permission. Resize its surface instead.
     fun resize(width: Int, height: Int) = synchronized(lock) {
         if (closed || display == null) return@synchronized
-        val size = scaledSize(width, height)
+        val size = CaptureSizing.size(width, height)
         if (size == dimensions) return@synchronized
         val old = reader
         val next = createReader(size.first, size.second)
