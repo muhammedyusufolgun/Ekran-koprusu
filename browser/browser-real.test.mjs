@@ -40,8 +40,8 @@ const server=http.createServer(async(req,res)=>{
   if(req.url==='/challenge'){
    const ecdh=crypto.createECDH('prime256v1'),publicKey=ecdh.generateKeys(),salt=crypto.randomBytes(32),id=crypto.randomUUID();
    const key=Buffer.from(crypto.hkdfSync('sha256',ecdh.computeSecret(Buffer.from(body.publicKey,'base64')),salt,'EkranKoprusu/frame/v1',32));
-   sessions.set(id,{key,counter:0n,approved:false,authenticated:false});
-   json(res,200,{id,version:'1.5',publicKey:publicKey.toString('base64'),salt:salt.toString('base64')});return;
+   sessions.set(id,{key,counter:0n,authenticated:false});
+   json(res,200,{id,version:'1.6',publicKey:publicKey.toString('base64'),salt:salt.toString('base64')});return;
   }
   const s=sessions.get(body.id);if(!s){json(res,401,{error:'Oturum sona erdi.'});return}
   const packet=Buffer.from(body.packet,'base64'),counter=packet.readBigUInt64BE(4);
@@ -51,11 +51,11 @@ const server=http.createServer(async(req,res)=>{
   assert.equal(request.id,body.id);assert.equal('/'+request.action,req.url);
   if(req.url==='/join'){
    if(request.pin!=='01234567'){sessions.delete(body.id);json(res,401,{error:'PIN yanlış.'});return}
-   s.authenticated=true;json(res,200,{pending:true});return;
+   s.authenticated=true;json(res,200,{authenticated:true});return;
   }
-  if(req.url==='/status'){send(res,200,seal(s.key,Buffer.from(JSON.stringify({approved:s.approved,audio:true,ready:true,generation:1}))));return}
+  if(req.url==='/status'){if(!s.authenticated){json(res,401,{error:'PIN gerekli.'});return}send(res,200,seal(s.key,Buffer.from(JSON.stringify({authenticated:true,audio:true,ready:true,generation:1}))));return}
   if(req.url==='/media'){
-   if(!s.approved){json(res,403,{error:'Telefon onayı gerekli.'});return}
+   if(!s.authenticated){json(res,403,{error:'PIN gerekli.'});return}
    const tr=request.track==='video'?v:a;
    const seq=request.after<0?0:request.after+1;
    const data=seq===0?tr.init:tr.parts[seq-1];
@@ -92,10 +92,8 @@ try{
  await wait('document.readyState==="complete" && typeof BridgeCrypto!=="undefined"');
  const submit=code=>evaluate(`document.getElementById('pin').value='${code}';document.getElementById('pin').dispatchEvent(new Event('input'));document.getElementById('connect').click();true`);
  await submit('01234568');await wait('document.getElementById("status").textContent.includes("PIN yanlış")');
- await submit('01234567');await wait('document.getElementById("status").textContent.includes("Doğrulama kodu")');
+ await submit('01234567');
  assert.equal(await evaluate('document.getElementById("pin").value'),'01234567');
- assert.equal(await evaluate('document.getElementById("screenVideo").hidden'),true);
- for(const s of sessions.values())if(s.authenticated)s.approved=true;
  await wait('document.getElementById("status").textContent.includes("Canlı görüntü ve dahili ses") && document.getElementById("screenVideo").videoWidth>0');
  await wait('document.getElementById("screenVideo").currentTime>0.3');
  assert.equal(await evaluate('player.tracks.length'),2);
@@ -103,5 +101,5 @@ try{
  await evaluate('document.getElementById("disconnect").click();true');
  await wait('document.getElementById("status").textContent==="Bağlantı kesildi."');
  assert.equal(exceptions.length,0,exceptions.join(';'));
- console.log('Real Chromium: encrypted PIN, phone approval, H.264 video + AAC playback, disconnect passed.');
+ console.log('Real Chromium: encrypted PIN-only authorization without phone approval, H.264 video + AAC playback, disconnect passed.');
 }finally{socket?.close();chrome.kill();server.closeAllConnections();await new Promise(r=>server.close(r));}

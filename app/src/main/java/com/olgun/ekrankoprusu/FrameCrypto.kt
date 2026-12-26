@@ -37,14 +37,6 @@ class FrameCrypto private constructor(val publicKey: ByteArray, val salt: ByteAr
         cipher.init(Cipher.DECRYPT_MODE,secret,GCMParameterSpec(128,packet.copyOfRange(0,12)))
         return cipher.doFinal(packet,12,packet.size-12)
     }
-    fun code():String {
-        val mac=Mac.getInstance("HmacSHA256")
-        mac.init(SecretKeySpec(key,"HmacSHA256"))
-        val digest=mac.doFinal("EkranKoprusu/verify/v1".toByteArray(Charsets.UTF_8))
-        val n=ByteBuffer.wrap(digest).int.toLong() and 0xffffffffL
-        return String.format(java.util.Locale.US,"%06d",n%1_000_000)
-    }
-
     companion object {
         private val info = "EkranKoprusu/frame/v1".toByteArray(Charsets.UTF_8)
         fun negotiate(remote: ByteArray): FrameCrypto {
