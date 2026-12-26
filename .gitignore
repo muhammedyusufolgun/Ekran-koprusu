@@ -7,3 +7,6 @@ local.properties
 
 browser/node_modules/
 app/src/main/assets/bridge-crypto.js
+*.p12
+*.pfx
+**/release-password

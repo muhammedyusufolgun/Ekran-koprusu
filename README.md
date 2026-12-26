@@ -1,4 +1,4 @@
-# Ekran Köprüsü 1.4
+# Ekran Köprüsü 1.5
 Android telefon ekranını uyumlu bilgisayar tarayıcısına, aynı özel Wi-Fi ağı üzerinden aktarır. Bulut veya harici bir sunucu kullanılmaz.
 
 ## Kullanım
@@ -20,6 +20,8 @@ Android telefon ekranını uyumlu bilgisayar tarayıcısına, aynı özel Wi-Fi 
 - Android Play Protect bağımsız inceleme yapar; yayın imzası bir Play Protect onayı değildir. Uyarı durumunda Google'ın resmi uygulama doğrulama itirazını kullanın.
 
 ## Derleme ve imza
-Node 22, JDK 17, Android SDK 35 ve Gradle 8.9. CI gerçek Chrome'da örnek H.264/AAC oynatımını ve birim testlerini çalıştırır. GitHub Actions derlemesi unsigned release APK üretir; dağıtımdan önce geliştiricinin özel release anahtarıyla çevrimdışı imzalanır. İmzalama anahtarını veya parolasını Git'e eklemeyin. Aynı özel anahtarı sonraki güncellemelerde kullanın.
+Node 22, JDK 17, Android SDK 35 ve Gradle 8.9. CI gerçek Chrome'da örnek H.264/AAC oynatımını ve birim testlerini çalıştırır. GitHub Actions, `EKRAN_RELEASE_KEYSTORE_B64` ve `EKRAN_RELEASE_PASSWORD` adlı şifreli repository secrets yapılandırılmışsa aynı özel yayın anahtarıyla imzalar. Anahtar ve parola asla kaynak koduna eklenmez.
+
+Secrets yapılandırılmamışsa ilk iş yalnızca kurulamaz dahili BIN paketini çıkarır; çevrimdışı imzalanmış APK, `apk-release` dalına eklenerek ayrı yayın işinde imza ve SHA-256 kontrolünden geçer. Kullanıcılar **Ekran-Koprusu-KURULABILIR** adlı artefaktı indirip ZIP içindeki imzalı `Ekran-Koprusu.apk` dosyasını kullanmalıdır. `DAHILI-IMZASIZ-KURULAMAZ` artefaktı kurulum için değildir. Aynı özel yayın anahtarı sonraki güncellemelerde korunur.
 
 Muhammed Yusuf OLGUN

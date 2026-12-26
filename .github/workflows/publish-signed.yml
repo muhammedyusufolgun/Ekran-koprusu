@@ -1,0 +1,40 @@
+name: Ekran Köprüsü - İmzalı APK
+on:
+  push:
+    branches: [apk-release]
+    paths:
+      - 'dist/**'
+      - '.github/workflows/publish-signed.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Verify official Android signature and APK checksum
+        run: |
+          set -euo pipefail
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMANAGER" ]; then SDKMANAGER="$(command -v sdkmanager)"; fi
+          "$SDKMANAGER" "build-tools;35.0.0"
+          TOOLS="$ANDROID_HOME/build-tools/35.0.0"
+          cd dist
+          sha256sum -c SHA256SUMS
+          "$TOOLS/zipalign" -c 4 Ekran-Koprusu.apk
+          "$TOOLS/apksigner" verify --min-sdk-version 26 --verbose --print-certs Ekran-Koprusu.apk | tee certificate.txt
+          grep -Fqi '23333e6fb94065bee494155077bf1ef02bf08006408c319ae0c0e65325a1773d' certificate.txt
+          "$TOOLS/aapt2" dump badging Ekran-Koprusu.apk | tee badging.txt
+          grep -Fq "package: name='com.olgun.ekrankoprusu'" badging.txt
+          if grep -q 'application-debuggable' badging.txt; then echo 'Debug APK rejected'; exit 1; fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Ekran-Koprusu-KURULABILIR
+          path: dist/Ekran-Koprusu.apk
+          if-no-files-found: error

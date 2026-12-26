@@ -37,16 +37,44 @@ jobs:
       - name: Compile and test
         if: ${{ !cancelled() }}
         run: gradle --no-daemon :app:testDebugUnitTest :app:assembleRelease :app:lintRelease
-      - name: Prepare unsigned release and SDK signing tool
+      - name: Sign release when secure Actions secrets are configured
+        id: sign
+        env:
+          EK_KEYSTORE: ${{ secrets.EKRAN_RELEASE_KEYSTORE_B64 }}
+          EK_PASSWORD: ${{ secrets.EKRAN_RELEASE_PASSWORD }}
         run: |
-          cp app/build/outputs/apk/release/app-release-unsigned.apk Ekran-Koprusu-unsigned.apk
-          cp "$ANDROID_HOME/build-tools/35.0.0/lib/apksigner.jar" apksigner.jar
-          cp "$ANDROID_HOME/build-tools/35.0.0/zipalign" zipalign
+          set -euo pipefail
+          APK=app/build/outputs/apk/release/app-release-unsigned.apk
+          TOOLS="$ANDROID_HOME/build-tools/35.0.0"
+          if [ -z "$EK_KEYSTORE" ] && [ -z "$EK_PASSWORD" ]; then
+            echo 'signed=false' >> "$GITHUB_OUTPUT"
+            echo "::notice::No release secrets configured; uploading internal payload only. It cannot be installed."
+            mkdir -p internal
+            cp "$APK" internal/UNSIGNED-BUILD-NOT-INSTALLABLE.bin
+            cp "$TOOLS/lib/apksigner.jar" internal/apksigner.jar
+            exit 0
+          fi
+          test -n "$EK_KEYSTORE" && test -n "$EK_PASSWORD"
+          umask 077
+          KEY="$(mktemp "$RUNNER_TEMP/ekran-release-XXXXXX.p12")"
+          trap 'rm -f "$KEY"' EXIT
+          printf '%s' "$EK_KEYSTORE" | base64 --decode > "$KEY"
+          mkdir -p signed
+          "$TOOLS/zipalign" -c 4 "$APK"
+          "$TOOLS/apksigner" sign --ks "$KEY" --ks-type PKCS12 --ks-key-alias ekran-koprusu --ks-pass env:EK_PASSWORD --key-pass env:EK_PASSWORD --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true --v4-signing-enabled false --out signed/Ekran-Koprusu.apk "$APK"
+          "$TOOLS/apksigner" verify --min-sdk-version 26 --verbose --print-certs signed/Ekran-Koprusu.apk | tee "$RUNNER_TEMP/apk-certificate.txt"
+          grep -Fqi '23333e6fb94065bee494155077bf1ef02bf08006408c319ae0c0e65325a1773d' "$RUNNER_TEMP/apk-certificate.txt"
+          rm -f "$RUNNER_TEMP/apk-certificate.txt"
+          echo 'signed=true' >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
+        if: steps.sign.outputs.signed == 'true'
         with:
-          name: Ekran-Koprusu
-          path: |
-            Ekran-Koprusu-unsigned.apk
-            apksigner.jar
-            zipalign
+          name: Ekran-Koprusu-KURULABILIR
+          path: signed/Ekran-Koprusu.apk
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: steps.sign.outputs.signed == 'false'
+        with:
+          name: Ekran-Koprusu-DAHILI-IMZASIZ-KURULAMAZ
+          path: internal/
           if-no-files-found: error

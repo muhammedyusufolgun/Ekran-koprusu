@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Cache-Control" content="no-cache">
-<title>Ekran Köprüsü 1.4</title>
+<title>Ekran Köprüsü 1.5</title>
 <style>
 *{box-sizing:border-box}
 :root{font-family:Segoe UI,Arial,sans-serif;color:#1e293b;background:#f8fafc;color-scheme:light}
@@ -38,7 +38,7 @@ footer{text-align:center;color:#a3a3a3;font-size:12px;padding:8px 12px 14px}
 </style>
 </head>
 <body>
-<header><h1>Ekran Köprüsü <span class="version">v1.4</span></h1><span id="status" role="status" aria-live="polite">PIN girin ve Bağlan'a basın.</span></header>
+<header><h1>Ekran Köprüsü <span class="version">v1.5</span></h1><span id="status" role="status" aria-live="polite">PIN girin ve Bağlan'a basın.</span></header>
 <main>
   <form class="panel" id="connectForm" autocomplete="off" novalidate>
     <label for="pin">Telefondaki 8 haneli PIN
@@ -187,7 +187,7 @@ async function connect(e){
   keys=BridgeCrypto.generate();
   const c=await post('/challenge',{publicKey:b64(keys.publicKey)},signal);
   if(g!==generation)return;
-  if(c.version!=='1.4')throw Error('Telefon ve tarayıcı sürümleri farklı.');
+  if(c.version!=='1.5')throw Error('Telefon ve tarayıcı sürümleri farklı.');
   const key=BridgeCrypto.derive(keys.secret,unb64(c.publicKey),unb64(c.salt));keys.secret.fill(0);keys=null;
   const prefix=crypto.getRandomValues(new Uint8Array(4));prefix[0]|=128;
   const s={id:c.id,key,prefix,counter:0n};session=s;

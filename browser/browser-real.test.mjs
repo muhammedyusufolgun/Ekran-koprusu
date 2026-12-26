@@ -41,7 +41,7 @@ const server=http.createServer(async(req,res)=>{
    const ecdh=crypto.createECDH('prime256v1'),publicKey=ecdh.generateKeys(),salt=crypto.randomBytes(32),id=crypto.randomUUID();
    const key=Buffer.from(crypto.hkdfSync('sha256',ecdh.computeSecret(Buffer.from(body.publicKey,'base64')),salt,'EkranKoprusu/frame/v1',32));
    sessions.set(id,{key,counter:0n,approved:false,authenticated:false});
-   json(res,200,{id,version:'1.4',publicKey:publicKey.toString('base64'),salt:salt.toString('base64')});return;
+   json(res,200,{id,version:'1.5',publicKey:publicKey.toString('base64'),salt:salt.toString('base64')});return;
   }
   const s=sessions.get(body.id);if(!s){json(res,401,{error:'Oturum sona erdi.'});return}
   const packet=Buffer.from(body.packet,'base64'),counter=packet.readBigUInt64BE(4);

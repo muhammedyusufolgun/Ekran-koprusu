@@ -101,7 +101,7 @@ class MainActivity : Activity() {
             setPadding(0, dp(6), 0, dp(10))
         }
         card.addView(address)
-        card.addView(text("Oturum PIN'i • v1.4", 13f, faint).apply { gravity = Gravity.CENTER })
+        card.addView(text("Oturum PIN'i • v1.5", 13f, faint).apply { gravity = Gravity.CENTER })
         pin = text("—", 28f, ink, true).apply {
             gravity = Gravity.CENTER
             letterSpacing = .08f

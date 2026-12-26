@@ -40,11 +40,11 @@ class LanServerTest {
     @Test fun realHttpSecureJoinApprovalMediaReplayAndLeave(){
         val frames=DirectFrames()
         val epoch=frames.media.reset(false)
-        val init=FragmentedMp4.Format("avc1.42c01f",byteArrayOf(1,2,3),90000)
+        val init=FragmentedMp4.Format("avc1.52c01f",byteArrayOf(1,2,3),90000)
         frames.media.configure(epoch,true,init)
         frames.media.publish(epoch,true,0,byteArrayOf(4,5,6))
         val lan=LocalNetwork(InetAddress.getByName("127.0.0.1") as Inet4Address,32)
-        LanServer(lan,"01234567","<html>v1.4</html>".toByteArray(),frames).use {server->
+        LanServer(lan,"01234567","<html>v1.5</html>".toByteArray(),frames).use {server->
             server.start()
             assertEquals(200,request(server.url,"/").code)
             val pair=KeyPairGenerator.getInstance("EC").apply{initialize(ECGenParameterSpec("secp256r1"))}.generateKeyPair()
@@ -53,7 +53,7 @@ class LanServerTest {
             val ch=request(server.url,"/challenge",JSONObject().put("publicKey",encoded))
             assertEquals(200,ch.code)
             val info=JSONObject(String(ch.data))
-            assertEquals("1.4",info.getString("version"))
+            assertEquals("1.5",info.getString("version"))
             val id=info.getString("id")
             val keyBytes=Base64.getDecoder().decode(info.getString("publicKey"))
             val remote=KeyFactory.getInstance("EC").generatePublic(ECPublicKeySpec(ECPoint(BigInteger(1,keyBytes.copyOfRange(1,33)),BigInteger(1,keyBytes.copyOfRange(33,65))),pub.params))

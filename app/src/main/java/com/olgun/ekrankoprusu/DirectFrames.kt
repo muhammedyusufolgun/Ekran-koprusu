@@ -27,7 +27,7 @@ class DirectFrames : AutoCloseable {
         val id=UUID.randomUUID().toString()
         sessions[id]=Session(address,crypto,now())
         return JSONObject().put("id",id).put("publicKey",Base64.getEncoder().encodeToString(crypto.publicKey))
-            .put("salt",Base64.getEncoder().encodeToString(crypto.salt)).put("version","1.4")
+            .put("salt",Base64.getEncoder().encodeToString(crypto.salt)).put("version","1.5")
     }
     private fun checked(address:InetAddress,id:String,encoded:String,action:String):Pair<Session,JSONObject> {
         if(closed)throw BridgeException(503,"Paylaşım durduruldu.")
