@@ -39,7 +39,6 @@ class ShareService : Service() {
     @Volatile private var stopping = false
     private var started = false
     private var initialNetwork: LocalNetwork? = null
-    private var lastNotification = ""
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -60,7 +59,7 @@ class ShareService : Service() {
         try {
             val nm = getSystemService(NotificationManager::class.java)
             nm.createNotificationChannel(NotificationChannel(CHANNEL, "Ekran paylaşımı", NotificationManager.IMPORTANCE_LOW))
-            val notification = notification("Ekran paylaşımı hazırlanıyor")
+            val notification = notification("Ekran paylaşımı etkin • Durdurabilirsiniz")
             if (Build.VERSION.SDK_INT >= 29) {
                 startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
             } else startForeground(NOTIFICATION_ID, notification)
@@ -104,7 +103,6 @@ class ShareService : Service() {
                     if (!stopping) {
                         state = ShareState(running = true, url = localServer.url, pin = pin,
                             message = "Paylaşım açık • PIN ile bağlantı bekleniyor (5 dk)")
-                        notifyState("Paylaşım açık • PIN ile bağlantı bekleniyor")
                     }
                 }
                 worker.scheduleWithFixedDelay({ tick() }, 1, 1, TimeUnit.SECONDS)
@@ -141,7 +139,6 @@ class ShareService : Service() {
                     val audio=if(direct?.media?.hasAudio()==true) " • Dahili ses" else " • Ses kapalı/izin yok"
                     val message = if (count > 0) "Canlı yayın$audio" else if (authorized) "Bilgisayar doğrulandı • Canlı yayın hazırlanıyor…" else if (ready) "Paylaşım açık • PIN ile yeniden bağlanabilirsiniz (5 dk)" else "Telefon ekranı hazırlanıyor…"
                     state = state.copy(viewers = count, message = message)
-                    notifyState(if (authorized) "Bilgisayara ekran paylaşımı etkin" else "Paylaşım açık • Bağlantı bekleniyor (5 dk)")
                 }
             }
         } catch (e: Exception) {
@@ -160,12 +157,6 @@ class ShareService : Service() {
         val metrics = DisplayMetrics()
         getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY)?.getRealMetrics(metrics)
         return metrics.widthPixels.coerceAtLeast(2) to metrics.heightPixels.coerceAtLeast(2)
-    }
-
-    private fun notifyState(message:String) {
-        if(lastNotification==message)return
-        lastNotification=message
-        runCatching {getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID,notification(message))}
     }
 
     private fun notification(message: String): Notification {
