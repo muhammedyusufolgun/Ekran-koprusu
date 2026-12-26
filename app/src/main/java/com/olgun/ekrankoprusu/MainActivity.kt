@@ -30,8 +30,6 @@ class MainActivity : Activity() {
     private lateinit var pin: TextView
     private lateinit var devices: TextView
     private lateinit var action: Button
-    private lateinit var approvalPanel: LinearLayout
-    private lateinit var approvalText: TextView
     private var requesting = false
     private val handler = Handler(Looper.getMainLooper())
     private val accent = Color.rgb(2, 132, 199)
@@ -101,7 +99,7 @@ class MainActivity : Activity() {
             setPadding(0, dp(6), 0, dp(10))
         }
         card.addView(address)
-        card.addView(text("Oturum PIN'i • v1.5", 13f, faint).apply { gravity = Gravity.CENTER })
+        card.addView(text("Oturum PIN'i • v1.6", 13f, faint).apply { gravity = Gravity.CENTER })
         pin = text("—", 28f, ink, true).apply {
             gravity = Gravity.CENTER
             letterSpacing = .08f
@@ -124,28 +122,13 @@ class MainActivity : Activity() {
             }
         }
         content.addView(action, LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(8) })
-        approvalPanel=LinearLayout(this).apply{
-            orientation=LinearLayout.VERTICAL
-            background=rounded(Color.WHITE,12,accent)
-            setPadding(dp(12),dp(12),dp(12),dp(12))
-            visibility=View.GONE
-        }
-        approvalText=text("",15f,ink,true).apply{gravity=Gravity.CENTER}
-        approvalPanel.addView(approvalText)
-        approvalPanel.addView(button("Kodu doğrula ve izin ver",accent,Color.WHITE).apply{
-            setOnClickListener{respondToApproval(true)}
-        },LinearLayout.LayoutParams(-1,dp(48)))
-        approvalPanel.addView(button("Reddet",Color.rgb(185,28,28),Color.WHITE).apply{
-            setOnClickListener{respondToApproval(false)}
-        },LinearLayout.LayoutParams(-1,dp(48)))
-        content.addView(approvalPanel,LinearLayout.LayoutParams(-1,-2).apply{topMargin=dp(10)})
         status = text("", 14f, faint).apply {
             gravity = Gravity.CENTER
             setPadding(dp(4), dp(14), dp(4), 0)
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         }
         content.addView(status, LinearLayout.LayoutParams(-1, -2))
-        content.addView(text("Yalnızca güvenilir, özel Wi-Fi ağı kullanın. Ses izni sadece dahili medya sesi içindir.", 12f, faint).apply {
+        content.addView(text("PIN’i yalnızca bağlanmasını istediğiniz bilgisayarda kullanın. Güvenilir özel Wi-Fi ağı kullanın.", 12f, faint).apply {
             gravity = Gravity.CENTER
             setPadding(0, dp(7), 0, 0)
         })
@@ -158,10 +141,6 @@ class MainActivity : Activity() {
         update()
     }
 
-    private fun respondToApproval(allow:Boolean){
-        val pending=ShareService.state.approval?:return
-        startService(Intent(this,ShareService::class.java).setAction(if(allow)ShareService.ACTION_APPROVE else ShareService.ACTION_REJECT).putExtra("id",pending.id))
-    }
     private fun startWithAudioPermission(){
         if(Build.VERSION.SDK_INT>=29 && checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){
             requesting=true;update()
@@ -183,6 +162,8 @@ class MainActivity : Activity() {
         update()
         try {
             val manager = getSystemService(MediaProjectionManager::class.java)
+            // Request the entire default display on Android 14+ using the supported API.
+            // The OS/OEM may still present its mandatory consent dialog or user-choice selector.
             val intent = if (Build.VERSION.SDK_INT >= 34)
                 manager.createScreenCaptureIntent(MediaProjectionConfig.createConfigForDefaultDisplay())
             else manager.createScreenCaptureIntent()
@@ -217,10 +198,6 @@ class MainActivity : Activity() {
 
     private fun update() {
         val current = ShareService.state
-        val pending=current.approval
-        approvalPanel.visibility=if(pending==null)View.GONE else View.VISIBLE
-        if(pending!=null)approvalText.text="Bilgisayar: ${pending.address}\nTarayıcıdaki doğrulama kodu ile karşılaştırın: ${pending.code}"
-
         val displayedAddress = current.url.ifEmpty { "Paylaşımı başlatın" }
         val displayedPin = current.pin.ifEmpty { "—" }
         if (address.text.toString() != displayedAddress) address.text = displayedAddress

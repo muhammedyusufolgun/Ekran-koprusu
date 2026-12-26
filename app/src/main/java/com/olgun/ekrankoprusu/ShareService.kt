@@ -27,8 +27,7 @@ data class ShareState(
     val url: String = "",
     val pin: String = "",
     val viewers: Int = 0,
-    val message: String = "",
-    val approval: DirectFrames.Approval? = null
+    val message: String = ""
 )
 
 class ShareService : Service() {
@@ -45,11 +44,6 @@ class ShareService : Service() {
 
     @Suppress("DEPRECATION")
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_APPROVE || intent?.action == ACTION_REJECT) {
-            direct?.approve(intent.getStringExtra("id").orEmpty(), intent.action == ACTION_APPROVE)
-            state=state.copy(approval=direct?.pending())
-            return START_NOT_STICKY
-        }
         if (intent?.action == ACTION_STOP) {
             requestStop("Paylaşım durduruldu.")
             return START_NOT_STICKY
@@ -140,9 +134,8 @@ class ShareService : Service() {
             val ready = direct?.hasFrame() == true
             main.post {
                 if (!stopping && state.running) {
-                    val pending=direct?.pending()
                     val audio=if(direct?.media?.hasAudio()==true) " • Dahili ses" else " • Ses kapalı/izin yok"
-                    state = state.copy(viewers = count, approval=pending, message = if (count > 0) "Canlı yayın$audio" else if (ready) "Tarayıcı bağlantısı bekleniyor$audio" else "Telefon ekranı hazırlanıyor…")
+                    state = state.copy(viewers = count, message = if (count > 0) "Canlı yayın$audio" else if (ready) "Tarayıcı bağlantısı bekleniyor$audio" else "Telefon ekranı hazırlanıyor…")
                 }
             }
         } catch (e: Exception) {
@@ -213,8 +206,6 @@ class ShareService : Service() {
 
     companion object {
         const val ACTION_START = "com.olgun.ekrankoprusu.START"
-        const val ACTION_APPROVE = "com.olgun.ekrankoprusu.APPROVE"
-        const val ACTION_REJECT = "com.olgun.ekrankoprusu.REJECT"
         const val ACTION_STOP = "com.olgun.ekrankoprusu.STOP"
         const val EXTRA_PROJECTION = "projection"
         private const val CHANNEL = "screen_share"

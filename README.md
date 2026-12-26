@@ -1,10 +1,10 @@
-# Ekran Köprüsü 1.5
+# Ekran Köprüsü 1.6
 Android telefon ekranını uyumlu bilgisayar tarayıcısına, aynı özel Wi-Fi ağı üzerinden aktarır. Bulut veya harici bir sunucu kullanılmaz.
 
 ## Kullanım
 1. Telefonu ve bilgisayarı aynı güvenilir özel Wi-Fi ağına bağlayın (misafir, işyeri ortak ağı veya açık Wi-Fi kullanmayın).
-2. Ekran Paylaşımını Başlat düğmesine basın. Android'in ekran paylaşımı onayı zorunludur. Android 10+ cihazlarda dahili medya sesi için ses izni istenir; izin verilmezse görüntüyle devam edilir.
-3. Telefonun oturuma özel adresini Chrome/Edge'de açın; 8 haneli PIN'i girin. Tarayıcıda gösterilen doğrulama kodunu telefondaki kodla karşılaştırıp telefonda bağlantıya izin verin. Tek bilgisayar bağlanabilir.
+2. Ekran Paylaşımını Başlat düğmesine basın. Android'in ekran paylaşımı onayı zorunludur. Android 14+ için tüm ekran seçeneği istenir; üreticinin sistem penceresinde seçim ve onay yine gösterilebilir. Android 10+ cihazlarda dahili medya sesi için ses izni istenir; izin verilmezse görüntüyle devam edilir.
+3. Telefonun oturuma özel adresini Chrome/Edge'de açın; 8 haneli PIN'i girin. Bağlan düğmesine basın; doğru PIN mevcut ekran paylaşımı oturumu için bilgisayarı doğrudan yetkilendirir. İkinci telefon onayı yoktur. Tek bilgisayar bağlanabilir.
 4. Tarayıcı otomatik sesi engellerse Sesi Aç düğmesine basın. Bitince telefonda paylaşımı durdurun.
 
 ## Yayın
@@ -15,7 +15,7 @@ Android telefon ekranını uyumlu bilgisayar tarayıcısına, aynı özel Wi-Fi 
 
 ## Güvenlik sınırları
 - Kullanıcı onaylı MediaProjection, özel Wi-Fi IPv4, yalnızca yerel alt ağ; ağ değişince aktarım durur. Uygulamayı kapatınca veya Android iptal edince yayın durur.
-- Tek doğrulanmış seyirci, geçici ECDH P-256/HKDF-SHA256/AES-GCM oturum anahtarı; ağda PIN açık metin gönderilmez. PIN saldırısı sınırlandırılır, doğrulama kodu telefon ve tarayıcı arasında karşılaştırılır, şifreli isteklerde tekrar önlenir.
+- Tek doğrulanmış seyirci, geçici ECDH P-256/HKDF-SHA256/AES-GCM oturum anahtarı; ağda PIN açık metin gönderilmez. PIN saldırısı sınırlandırılır, şifreli isteklerde tekrar önlenir. PIN'i bilen kişi ek telefon onayı olmadan bağlanabildiği için PIN'i paylaşmayın; yalnız güvenilir özel ağda kullanın.
 - **HTTP üzerinden yüklenen tarayıcı sayfası doğrulanmış HTTPS değildir.** Aktif ağ saldırganı sayfayı değiştirebilir. Bu nedenle yalnızca güvenilir, özel, yönetiminizdeki ağlarda kullanın. Dışarıdan erişim/port yönlendirme açmayın; asla güvenlik uyarılarını yok saymayın. Tam kimlik doğrulamalı TLS için güvenilen bir LAN sertifikası/dağıtımı gerekir.
 - Android Play Protect bağımsız inceleme yapar; yayın imzası bir Play Protect onayı değildir. Uyarı durumunda Google'ın resmi uygulama doğrulama itirazını kullanın.
 

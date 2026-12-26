@@ -37,28 +37,30 @@ class LanServerTest {
         }finally{c.disconnect()}
     }
     private fun fixed(n:BigInteger)=n.toByteArray().let{ByteArray(32).apply{System.arraycopy(it,maxOf(0,it.size-32),this,maxOf(0,32-it.size),minOf(32,it.size))}}
-    @Test fun realHttpSecureJoinApprovalMediaReplayAndLeave(){
+    @Test fun realHttpEncryptedPinOnlyJoinMediaReplayAndLeave(){
         val frames=DirectFrames()
         val epoch=frames.media.reset(false)
-        val init=FragmentedMp4.Format("avc1.52c01f",byteArrayOf(1,2,3),90000)
+        val init=FragmentedMp4.Format("avc1.42c01f",byteArrayOf(1,2,3),90000)
         frames.media.configure(epoch,true,init)
         frames.media.publish(epoch,true,0,byteArrayOf(4,5,6))
         val lan=LocalNetwork(InetAddress.getByName("127.0.0.1") as Inet4Address,32)
-        LanServer(lan,"01234567","<html>v1.5</html>".toByteArray(),frames).use {server->
+        LanServer(lan,"01234567","<html>v1.6</html>".toByteArray(),frames).use {server->
             server.start()
             assertEquals(200,request(server.url,"/").code)
             val pair=KeyPairGenerator.getInstance("EC").apply{initialize(ECGenParameterSpec("secp256r1"))}.generateKeyPair()
             val pub=pair.public as ECPublicKey
             val encoded=Base64.getEncoder().encodeToString(byteArrayOf(4)+fixed(pub.w.affineX)+fixed(pub.w.affineY))
-            val ch=request(server.url,"/challenge",JSONObject().put("publicKey",encoded))
-            assertEquals(200,ch.code)
-            val info=JSONObject(String(ch.data))
-            assertEquals("1.5",info.getString("version"))
-            val id=info.getString("id")
-            val keyBytes=Base64.getDecoder().decode(info.getString("publicKey"))
-            val remote=KeyFactory.getInstance("EC").generatePublic(ECPublicKeySpec(ECPoint(BigInteger(1,keyBytes.copyOfRange(1,33)),BigInteger(1,keyBytes.copyOfRange(33,65))),pub.params))
-            val shared=KeyAgreement.getInstance("ECDH").run{init(pair.private);doPhase(remote,true);generateSecret()}
-            val key=SecretKeySpec(FrameCrypto.derive(shared,Base64.getDecoder().decode(info.getString("salt"))),"AES")
+            fun challenge():Pair<String,SecretKeySpec>{
+                val ch=request(server.url,"/challenge",JSONObject().put("publicKey",encoded))
+                assertEquals(200,ch.code)
+                val info=JSONObject(String(ch.data))
+                assertEquals("1.6",info.getString("version"))
+                val keyBytes=Base64.getDecoder().decode(info.getString("publicKey"))
+                val remote=KeyFactory.getInstance("EC").generatePublic(ECPublicKeySpec(ECPoint(BigInteger(1,keyBytes.copyOfRange(1,33)),BigInteger(1,keyBytes.copyOfRange(33,65))),pub.params))
+                val shared=KeyAgreement.getInstance("ECDH").run{init(pair.private);doPhase(remote,true);generateSecret()}
+                return info.getString("id") to SecretKeySpec(FrameCrypto.derive(shared,Base64.getDecoder().decode(info.getString("salt"))),"AES")
+            }
+            var (id,key)=challenge()
             var count=0L
             fun body(action:String,extras:JSONObject=JSONObject()):JSONObject {
                 val plain=extras.put("id",id).put("action",action).toString().toByteArray()
@@ -70,13 +72,20 @@ class LanServerTest {
                 init(Cipher.DECRYPT_MODE,key,GCMParameterSpec(128,packet.copyOfRange(0,12)));doFinal(packet.copyOfRange(12,packet.size))
             }
             fun media(after:Long)=body("media",JSONObject().put("track","video").put("generation",epoch).put("after",after))
-            assertEquals(200,request(server.url,"/join",body("join",JSONObject().put("pin","01234567"))).code)
+            // A challenge key by itself must never authorize media.
             assertEquals(403,request(server.url,"/media",media(-1)).code)
-            val pending=frames.pending()!!
-            assertEquals(id,pending.id);assertEquals(6,pending.code.length)
-            frames.approve(id,true)
+            assertEquals(401,request(server.url,"/status",body("status")).code)
+            assertEquals(401,request(server.url,"/join",body("join",JSONObject().put("pin","01234568"))).code)
+            assertEquals(401,request(server.url,"/media",media(-1)).code)
+            // A fresh challenge with the correct PIN authorizes immediately, without phone callbacks.
+            val fresh=challenge();id=fresh.first;key=fresh.second;count=0
+            val join=request(server.url,"/join",body("join",JSONObject().put("pin","01234567")))
+            assertEquals(200,join.code)
+            assertTrue(JSONObject(String(join.data)).getBoolean("authenticated"))
             val r=request(server.url,"/status",body("status"))
-            assertTrue(JSONObject(String(decrypt(r.data))).getBoolean("approved"))
+            assertTrue(JSONObject(String(decrypt(r.data))).getBoolean("authenticated"))
+            // A second viewer cannot replace the existing authorized session.
+            assertEquals(409,request(server.url,"/challenge",JSONObject().put("publicKey",encoded)).code)
             val first=media(-1)
             val res=request(server.url,"/media",first)
             assertEquals(200,res.code)
