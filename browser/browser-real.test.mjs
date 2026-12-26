@@ -27,7 +27,7 @@ function fixture(name){
 const v=fixture('video'),a=fixture('audio');
 v.codec='avc1.'+v.init.subarray(v.init.indexOf('avcC')+5,v.init.indexOf('avcC')+8).toString('hex');
 a.codec='mp4a.40.2';
-const sessions=new Map();
+const sessions=new Map();let retryConflicts=0;
 const csp="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; media-src blob:; img-src blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
 const send=(res,status,data,headers={})=>{res.writeHead(status,{...headers,'Cache-Control':'no-store','Content-Security-Policy':csp});res.end(data)};
 const json=(r,status,data)=>send(r,status,JSON.stringify(data),{'Content-Type':'application/json'});
@@ -38,10 +38,11 @@ const server=http.createServer(async(req,res)=>{
   const chunks=[];for await(const chunk of req)chunks.push(chunk);const body=JSON.parse(Buffer.concat(chunks).toString());
   assert.equal(req.headers['x-ekran-request'],'1');
   if(req.url==='/challenge'){
+   if(retryConflicts>0){retryConflicts--;json(res,409,{error:'Bir bilgisayar zaten bağlı.'});return}
    const ecdh=crypto.createECDH('prime256v1'),publicKey=ecdh.generateKeys(),salt=crypto.randomBytes(32),id=crypto.randomUUID();
    const key=Buffer.from(crypto.hkdfSync('sha256',ecdh.computeSecret(Buffer.from(body.publicKey,'base64')),salt,'EkranKoprusu/frame/v1',32));
    sessions.set(id,{key,counter:0n,authenticated:false});
-   json(res,200,{id,version:'1.6',publicKey:publicKey.toString('base64'),salt:salt.toString('base64')});return;
+   json(res,200,{id,version:'1.7',publicKey:publicKey.toString('base64'),salt:salt.toString('base64')});return;
   }
   const s=sessions.get(body.id);if(!s){json(res,401,{error:'Oturum sona erdi.'});return}
   const packet=Buffer.from(body.packet,'base64'),counter=packet.readBigUInt64BE(4);
@@ -99,7 +100,15 @@ try{
  assert.equal(await evaluate('player.tracks.length'),2);
  assert.equal(await evaluate('document.getElementById("screenVideo").error'),null);
  await evaluate('document.getElementById("disconnect").click();true');
- await wait('document.getElementById("status").textContent==="Bağlantı kesildi."');
+ await wait('document.getElementById("status").textContent.startsWith("Bağlantı kesildi.")');
+ assert.equal(await evaluate('document.getElementById("pin").value'),'');
+ retryConflicts=2;
+ await submit('01234567');
+ await wait('document.getElementById("status").textContent.includes("Önceki bağlantının kapanması")');
+ await wait('document.getElementById("status").textContent.includes("Canlı görüntü ve dahili ses") && document.getElementById("screenVideo").videoWidth>0');
+ await wait('document.getElementById("screenVideo").currentTime>0.3');
+ await evaluate('document.getElementById("disconnect").click();true');
+ await wait('document.getElementById("status").textContent.startsWith("Bağlantı kesildi.")');
  assert.equal(exceptions.length,0,exceptions.join(';'));
- console.log('Real Chromium: encrypted PIN-only authorization without phone approval, H.264 video + AAC playback, disconnect passed.');
+ console.log('Real Chromium: encrypted PIN-only authorization, H.264/AAC playback, disconnect, stale-lease retry and same-page reconnection passed.');
 }finally{socket?.close();chrome.kill();server.closeAllConnections();await new Promise(r=>server.close(r));}

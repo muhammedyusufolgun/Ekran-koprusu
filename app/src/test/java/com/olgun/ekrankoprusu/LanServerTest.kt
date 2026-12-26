@@ -38,13 +38,14 @@ class LanServerTest {
     }
     private fun fixed(n:BigInteger)=n.toByteArray().let{ByteArray(32).apply{System.arraycopy(it,maxOf(0,it.size-32),this,maxOf(0,32-it.size),minOf(32,it.size))}}
     @Test fun realHttpEncryptedPinOnlyJoinMediaReplayAndLeave(){
-        val frames=DirectFrames()
+        var now=0L
+        val frames=DirectFrames { now }
         val epoch=frames.media.reset(false)
         val init=FragmentedMp4.Format("avc1.42c01f",byteArrayOf(1,2,3),90000)
         frames.media.configure(epoch,true,init)
         frames.media.publish(epoch,true,0,byteArrayOf(4,5,6))
         val lan=LocalNetwork(InetAddress.getByName("127.0.0.1") as Inet4Address,32)
-        LanServer(lan,"01234567","<html>v1.6</html>".toByteArray(),frames).use {server->
+        LanServer(lan,"01234567","<html>v1.7</html>".toByteArray(),frames).use {server->
             server.start()
             assertEquals(200,request(server.url,"/").code)
             val pair=KeyPairGenerator.getInstance("EC").apply{initialize(ECGenParameterSpec("secp256r1"))}.generateKeyPair()
@@ -54,7 +55,7 @@ class LanServerTest {
                 val ch=request(server.url,"/challenge",JSONObject().put("publicKey",encoded))
                 assertEquals(200,ch.code)
                 val info=JSONObject(String(ch.data))
-                assertEquals("1.6",info.getString("version"))
+                assertEquals("1.7",info.getString("version"))
                 val keyBytes=Base64.getDecoder().decode(info.getString("publicKey"))
                 val remote=KeyFactory.getInstance("EC").generatePublic(ECPublicKeySpec(ECPoint(BigInteger(1,keyBytes.copyOfRange(1,33)),BigInteger(1,keyBytes.copyOfRange(33,65))),pub.params))
                 val shared=KeyAgreement.getInstance("ECDH").run{init(pair.private);doPhase(remote,true);generateSecret()}
@@ -83,7 +84,10 @@ class LanServerTest {
             assertEquals(200,join.code)
             assertTrue(JSONObject(String(join.data)).getBoolean("authenticated"))
             val r=request(server.url,"/status",body("status"))
-            assertTrue(JSONObject(String(decrypt(r.data))).getBoolean("authenticated"))
+            val initialStatus=JSONObject(String(decrypt(r.data)))
+            assertTrue(initialStatus.getBoolean("authenticated"))
+            assertFalse("Old buffered video is discarded on joining",initialStatus.getBoolean("ready"))
+            frames.media.publish(epoch,true,1_000_000,byteArrayOf(7,8,9))
             // A second viewer cannot replace the existing authorized session.
             assertEquals(409,request(server.url,"/challenge",JSONObject().put("publicKey",encoded)).code)
             val first=media(-1)
@@ -97,6 +101,31 @@ class LanServerTest {
             assertEquals(200,next.code);assertEquals(1,frames.viewerCount())
             assertEquals(200,request(server.url,"/leave",body("leave")).code);assertEquals(0,frames.viewerCount())
             assertEquals(401,request(server.url,"/media",media(0)).code)
+            // A browser-only disconnect leaves the capture and server alive, same URL and PIN.
+            assertFalse(frames.idleExpired())
+            fun rejoin(){
+                val fresh=challenge();id=fresh.first;key=fresh.second;count=0
+                assertEquals(200,request(server.url,"/join",body("join",JSONObject().put("pin","01234567"))).code)
+                assertTrue(JSONObject(String(decrypt(request(server.url,"/status",body("status")).data))).getBoolean("authenticated"))
+            }
+            rejoin()
+            // A heartbeat renews the viewer lease. A lost browser cannot lock out reconnection indefinitely.
+            now+=14_000
+            assertEquals(200,request(server.url,"/status",body("status")).code)
+            now+=14_000
+            assertEquals(409,request(server.url,"/challenge",JSONObject().put("publicKey",encoded)).code)
+            now+=1_000
+            assertEquals(401,request(server.url,"/status",body("status")).code)
+            assertFalse(frames.idleExpired())
+            rejoin()
+            assertEquals(200,request(server.url,"/leave",body("leave")).code)
+            now+=DirectFrames.IDLE_LIMIT_MS-1000
+            assertFalse(frames.idleExpired())
+            val pending=challenge();id=pending.first;key=pending.second;count=0
+            assertEquals(401,request(server.url,"/join",body("join",JSONObject().put("pin","11111111"))).code)
+            now+=1000
+            assertTrue("Unauthenticated requests cannot extend idle timeout",frames.idleExpired())
+            assertEquals(503,request(server.url,"/challenge",JSONObject().put("publicKey",encoded)).code)
         }
         frames.close()
     }

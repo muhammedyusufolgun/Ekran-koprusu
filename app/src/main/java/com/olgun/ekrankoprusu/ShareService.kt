@@ -59,7 +59,7 @@ class ShareService : Service() {
         try {
             val nm = getSystemService(NotificationManager::class.java)
             nm.createNotificationChannel(NotificationChannel(CHANNEL, "Ekran paylaşımı", NotificationManager.IMPORTANCE_LOW))
-            val notification = notification("Ekran paylaşımı hazırlanıyor")
+            val notification = notification("Ekran paylaşımı etkin • Durdurabilirsiniz")
             if (Build.VERSION.SDK_INT >= 29) {
                 startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
             } else startForeground(NOTIFICATION_ID, notification)
@@ -102,9 +102,7 @@ class ShareService : Service() {
                 main.post {
                     if (!stopping) {
                         state = ShareState(running = true, url = localServer.url, pin = pin,
-                            message = "Tarayıcı bağlantısı bekleniyor")
-                        runCatching { getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID,
-                            notification("Bilgisayar tarayıcısında ${localServer.url}")) }
+                            message = "Paylaşım açık • PIN ile bağlantı bekleniyor (5 dk)")
                     }
                 }
                 worker.scheduleWithFixedDelay({ tick() }, 1, 1, TimeUnit.SECONDS)
@@ -129,13 +127,18 @@ class ShareService : Service() {
                 val screen = screenSize()
                 capture.resize(screen.first, screen.second)
             }
-            direct?.prune()
+            if (direct?.idleExpired() == true) {
+                main.post { requestStop("5 dakika bağlantı olmadığından paylaşım güvenlik için durduruldu.") }
+                return
+            }
+            val authorized = direct?.hasAuthenticatedViewer() == true
             val count = direct?.viewerCount() ?: 0
             val ready = direct?.hasFrame() == true
             main.post {
                 if (!stopping && state.running) {
                     val audio=if(direct?.media?.hasAudio()==true) " • Dahili ses" else " • Ses kapalı/izin yok"
-                    state = state.copy(viewers = count, message = if (count > 0) "Canlı yayın$audio" else if (ready) "Tarayıcı bağlantısı bekleniyor$audio" else "Telefon ekranı hazırlanıyor…")
+                    val message = if (count > 0) "Canlı yayın$audio" else if (authorized) "Bilgisayar doğrulandı • Canlı yayın hazırlanıyor…" else if (ready) "Paylaşım açık • PIN ile yeniden bağlanabilirsiniz (5 dk)" else "Telefon ekranı hazırlanıyor…"
+                    state = state.copy(viewers = count, message = message)
                 }
             }
         } catch (e: Exception) {

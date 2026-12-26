@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Cache-Control" content="no-cache">
-<title>Ekran Köprüsü 1.6</title>
+<title>Ekran Köprüsü 1.7</title>
 <style>
 *{box-sizing:border-box}
 :root{font-family:Segoe UI,Arial,sans-serif;color:#1e293b;background:#f8fafc;color-scheme:light}
@@ -38,7 +38,7 @@ footer{text-align:center;color:#a3a3a3;font-size:12px;padding:8px 12px 14px}
 </style>
 </head>
 <body>
-<header><h1>Ekran Köprüsü <span class="version">v1.6</span></h1><span id="status" role="status" aria-live="polite">PIN girin ve Bağlan'a basın.</span></header>
+<header><h1>Ekran Köprüsü <span class="version">v1.7</span></h1><span id="status" role="status" aria-live="polite">PIN girin ve Bağlan'a basın.</span></header>
 <main>
   <form class="panel" id="connectForm" autocomplete="off" novalidate>
     <label for="pin">Telefondaki 8 haneli PIN
@@ -48,7 +48,7 @@ footer{text-align:center;color:#a3a3a3;font-size:12px;padding:8px 12px 14px}
     <button id="disconnect" class="stop" type="button" disabled>Bağlantıyı Kes</button>
     <button id="fullScreen" class="secondary" type="button" disabled>Tam Ekran</button>
     <button id="sound" class="secondary" type="button" disabled>Sesi Aç</button>
-    <p class="note">Telefon ve bilgisayar aynı güvenilir Wi-Fi ağında olmalıdır. Telefonun izin verdiği medya sesi ve ekran şifreli aktarılır. Doğru PIN girildiğinde bağlantı doğrudan kurulur. HTTP sayfası yalnız güvenilir özel ağ içindir.</p>
+    <p class="note">Telefon ve bilgisayar aynı güvenilir Wi-Fi ağında olmalıdır. Telefonun izin verdiği medya sesi ve ekran şifreli aktarılır. Doğru PIN ile doğrudan bağlanın. Bilgisayar bağlantısı kesilirse telefondaki paylaşım 5 dakika boyunca açık kalır; yeniden bağlanabilirsiniz. HTTP sayfası yalnız güvenilir özel ağ içindir.</p>
   </form>
   <section id="stage" aria-label="Canlı telefon ekranı">
     <video id="screenVideo" playsinline hidden></video>
@@ -115,11 +115,11 @@ function closePlayer(){
  video.pause();video.removeAttribute('src');video.load();
  if(p?.url)URL.revokeObjectURL(p.url);
 }
-function reset(msg='Bağlantı kesildi.',err=false){
+function reset(msg='Bağlantı kesildi. Telefon paylaşımı açıksa aynı PIN ile tekrar bağlanabilirsiniz.',err=false){
  generation++;controller?.abort();controller=null;
  const s=session;session=null;
  if(s?.key){secure(s,'leave').catch(()=>{});s.key.fill(0);}
- closePlayer();busy=false;connected=false;video.hidden=true;buttons();message(msg,err);
+ closePlayer();busy=false;connected=false;video.hidden=true;buttons();if(!err)pin.value='';message(msg,err);
 }
 function once(target,event,signal,timeout=6000){
  return new Promise((resolve,reject)=>{
@@ -185,9 +185,15 @@ async function connect(e){
  let keys;
  try{
   keys=BridgeCrypto.generate();
-  const c=await post('/challenge',{publicKey:b64(keys.publicKey)},signal);
-  if(g!==generation)return;
-  if(c.version!=='1.6')throw Error('Telefon ve tarayıcı sürümleri farklı.');
+  // Allow a disconnected viewer's short lease to expire; never evict an active viewer.
+  let c;const deadline=Date.now()+17000;
+  while(g===generation&&!signal.aborted){
+   try{c=await post('/challenge',{publicKey:b64(keys.publicKey)},signal);break}
+   catch(err){if(err.httpStatus!==409||Date.now()>=deadline)throw err;
+    message('Önceki bağlantının kapanması bekleniyor…');await sleep(1000)}
+  }
+  if(g!==generation||signal.aborted||!c)return;
+  if(c.version!=='1.7')throw Error('Telefon ve tarayıcı sürümleri farklı.');
   const key=BridgeCrypto.derive(keys.secret,unb64(c.publicKey),unb64(c.salt));keys.secret.fill(0);keys=null;
   const prefix=crypto.getRandomValues(new Uint8Array(4));prefix[0]|=128;
   const s={id:c.id,key,prefix,counter:0n};session=s;
