@@ -1,6 +1,5 @@
 package com.olgun.ekrankoprusu
 
-import android.os.SystemClock
 import org.json.JSONObject
 import java.io.BufferedInputStream
 import java.io.ByteArrayOutputStream
@@ -20,16 +19,13 @@ class LanServer(
     private val network: LocalNetwork,
     private val pin: String,
     private val html: ByteArray,
-    private val cryptoScript: ByteArray,
-    private val direct: DirectFrames,
-    private val onOffer: (String) -> JSONObject,
-    private val onLeave: (String) -> Unit
+    private val direct: DirectFrames
 ) : AutoCloseable {
     private val listener = ServerSocket()
     private val sockets = Collections.synchronizedSet(mutableSetOf<Socket>())
     private val workers = ThreadPoolExecutor(4, 4, 0L, TimeUnit.MILLISECONDS, ArrayBlockingQueue(8))
     private val rateLock = Any()
-    private var windowStart = SystemClock.elapsedRealtime()
+    private var windowStart = System.nanoTime() / 1_000_000
     private var attempts = 0
     @Volatile private var closed = false
     val url: String
@@ -37,16 +33,12 @@ class LanServer(
 
     init {
         try {
-            listener.reuseAddress = true
-            listener.bind(InetSocketAddress(network.ip, 8080), 12)
-        } catch (_: IOException) {
-            try {
-                listener.bind(InetSocketAddress(network.ip, 0), 12)
-            } catch (error: Exception) {
-                listener.close()
-                workers.shutdownNow()
-                throw error
-            }
+            // Fresh origin on every sharing session prevents stale browser pages from reconnecting.
+            listener.bind(InetSocketAddress(network.ip, 0), 12)
+        } catch (error: Exception) {
+            listener.close()
+            workers.shutdownNow()
+            throw error
         }
         authority = "${network.ip.hostAddress}:${listener.localPort}"
         url = "http://$authority"
@@ -89,7 +81,7 @@ class LanServer(
         val parts = request.split(' ')
         if (parts.size != 3 || parts[2] !in listOf("HTTP/1.1", "HTTP/1.0")) return
         val method = parts[0]
-        val path = parts[1]
+        val path = parts[1].substringBefore('?')
         val headers = mutableMapOf<String, String>()
         var total = request.length
         while (true) {
@@ -112,11 +104,7 @@ class LanServer(
             reply(socket, 200, "text/html; charset=utf-8", html)
             return
         }
-        if (method == "GET" && path == "/bridge-crypto.js") {
-            reply(socket, 200, "application/javascript; charset=utf-8", cryptoScript)
-            return
-        }
-        if (method != "POST" || path !in listOf("/offer", "/leave", "/join", "/frame")) {
+        if (method != "POST" || path !in listOf("/leave", "/join", "/frame")) {
             error(socket, 404, "Sayfa bulunamadı.")
             return
         }
@@ -144,7 +132,7 @@ class LanServer(
         catch (_: Exception) { error(socket, 400, "Geçersiz JSON."); return }
         if (path == "/leave") {
             val id = body.optString("id")
-            if (id.length == 36) { direct.leave(socket.inetAddress, id); onLeave(id) }
+            if (id.length == 36) direct.leave(socket.inetAddress, id)
             replyJson(socket, 200, JSONObject().put("ok", true))
             return
         }
@@ -164,7 +152,7 @@ class LanServer(
         val valid = MessageDigest.isEqual(pin.toByteArray(StandardCharsets.UTF_8),
             body.optString("pin").toByteArray(StandardCharsets.UTF_8))
         synchronized(rateLock) {
-            val now = SystemClock.elapsedRealtime()
+            val now = System.nanoTime() / 1_000_000
             if (now - windowStart >= 30_000) { windowStart = now; attempts = 0 }
             if (attempts >= 5) {
                 error(socket, 429, "Çok fazla deneme. 30 saniye sonra tekrar deneyin.")
@@ -181,33 +169,7 @@ class LanServer(
             catch (e: BridgeException) { error(socket, e.code, e.message ?: "Bağlantı kurulamadı.") }
             return
         }
-        val sdp = body.optString("sdp")
-        if (sdp.length !in 40..60_000 || !sdp.startsWith("v=0") || body.optString("type") != "offer") {
-            error(socket, 400, "Geçersiz bağlantı isteği.")
-            return
-        }
-        try {
-            if (closed) return
-            replyJson(socket, 200, onOffer(resolveMdns(sdp, socket.inetAddress.hostAddress.orEmpty())))
-        } catch (e: BridgeException) {
-            error(socket, e.code, e.message ?: "Bağlantı kurulamadı.")
-        } catch (_: Exception) {
-            error(socket, 503, "Bağlantı kurulamadı. Yeniden deneyin.")
-        }
     }
-
-    // Browser ICE host candidates can be hidden behind mDNS. The HTTP peer is the
-    // same directly connected browser, so use its actual LAN IPv4 for those UDP candidates.
-    private fun resolveMdns(sdp: String, ip: String): String =
-        sdp.lineSequence().joinToString("\r\n") { raw ->
-            val fields = raw.trimEnd('\r').split(' ').toMutableList()
-            if (fields.size >= 8 && fields[0].startsWith("a=candidate:") &&
-                fields[2].equals("udp", true) && fields[4].endsWith(".local", true) &&
-                fields[6] == "typ" && fields[7] == "host") {
-                fields[4] = ip
-                fields.joinToString(" ")
-            } else raw.trimEnd('\r')
-        }
 
     private fun readLine(input: BufferedInputStream): String? {
         val out = ByteArrayOutputStream()
@@ -231,10 +193,10 @@ class LanServer(
             404 -> "Not Found"; 409 -> "Conflict"; 413 -> "Payload Too Large"; 429 -> "Too Many Requests"
             else -> "Service Unavailable"
         }
-        val head = "HTTP/1.1 $code $reason\r\nContent-Type: $type\r\nContent-Length: ${body.size}\r\n$extra" +
+        val head = "HTTP/1.1 $code $reason\r\nContent-Type: $type\r\n${if (code == 204) "" else "Content-Length: ${body.size}\r\n"}$extra" +
             "Cache-Control: no-store\r\nConnection: close\r\nX-Content-Type-Options: nosniff\r\n" +
             "Referrer-Policy: same-origin\r\nX-Frame-Options: DENY\r\n" +
-            "Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self'; media-src blob:; img-src blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'\r\n\r\n"
+            "Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; media-src blob:; img-src blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'\r\n\r\n"
         val output = socket.getOutputStream()
         output.write(head.toByteArray(StandardCharsets.US_ASCII))
         output.write(body)

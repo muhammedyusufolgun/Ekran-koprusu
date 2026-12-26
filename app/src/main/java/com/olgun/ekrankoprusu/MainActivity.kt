@@ -105,7 +105,7 @@ class MainActivity : Activity() {
             setPadding(0, dp(6), 0, dp(10))
         }
         card.addView(address)
-        card.addView(text("Oturum PIN'i", 13f, faint).apply { gravity = Gravity.CENTER })
+        card.addView(text("Oturum PIN'i • v1.2", 13f, faint).apply { gravity = Gravity.CENTER })
         pin = text("—", 28f, ink, true).apply {
             gravity = Gravity.CENTER
             letterSpacing = .08f
@@ -232,8 +232,10 @@ class MainActivity : Activity() {
 
     private fun update() {
         val current = ShareService.state
-        address.text = current.url.ifEmpty { "Paylaşımı başlatın" }
-        pin.text = current.pin.ifEmpty { "—" }
+        val displayedAddress = current.url.ifEmpty { "Paylaşımı başlatın" }
+        val displayedPin = current.pin.ifEmpty { "—" }
+        if (address.text.toString() != displayedAddress) address.text = displayedAddress
+        if (pin.text.toString() != displayedPin) pin.text = displayedPin
         devices.text = "Bağlanan cihaz: ${current.viewers}"
         val message = if (current.running) current.message else current.message.ifEmpty {
             if (LocalNetwork.find(this) == null) "Wi-Fi bağlantısı bekleniyor" else "Paylaşım için hazır"
